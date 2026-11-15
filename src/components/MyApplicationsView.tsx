@@ -8,9 +8,9 @@ import {
   MessageSquare, 
   ShieldCheck, 
   Calendar,
-  Sparkles
+  Lock,
+  PawPrint
 } from 'lucide-react';
-import { Pet } from '../types';
 
 interface MyApplicationsViewProps {
   onStartChat: (petId: string) => void;
@@ -18,9 +18,31 @@ interface MyApplicationsViewProps {
 }
 
 export const MyApplicationsView: React.FC<MyApplicationsViewProps> = ({ onStartChat, onNavigateFeed }) => {
-  const { applications, currentUser, pets, startChatWithShelter } = useApp();
+  const { applications, currentUser, pets, startChatWithShelter, setAuthModalOpen } = useApp();
 
-  const myApps = applications.filter(a => a.adopterId === currentUser.id || currentUser.role === 'adoptante');
+  if (!currentUser) {
+    return (
+      <div className="bg-white rounded-3xl p-12 text-center border border-stone-200 shadow-xs space-y-4 max-w-xl mx-auto">
+        <div className="w-16 h-16 rounded-full bg-amber-50 text-[#C85A32] flex items-center justify-center mx-auto border border-amber-200">
+          <Lock className="w-7 h-7" />
+        </div>
+        <h2 className="font-serif text-2xl font-bold text-stone-900">
+          Inicia sesión para ver tus postulaciones
+        </h2>
+        <p className="text-xs text-stone-600 leading-relaxed">
+          Aquí podrás consultar el estado de tus solicitudes de adopción y recibir actualizaciones de los refugios.
+        </p>
+        <button
+          onClick={() => setAuthModalOpen(true)}
+          className="py-2.5 px-6 rounded-xl bg-[#C85A32] hover:bg-[#B34E27] text-white text-xs font-semibold shadow-xs cursor-pointer"
+        >
+          Iniciar Sesión
+        </button>
+      </div>
+    );
+  }
+
+  const myApps = applications.filter(a => a.adopterId === currentUser.id);
 
   return (
     <div className="space-y-6">
@@ -28,7 +50,7 @@ export const MyApplicationsView: React.FC<MyApplicationsViewProps> = ({ onStartC
         <div>
           <span className="text-xs uppercase font-bold tracking-wider text-amber-600">Seguimiento Formal</span>
           <h2 className="font-display text-2xl font-bold text-stone-900">
-            Mis Solicitudes de Adopción (RF-16, RF-19)
+            Mis Solicitudes de Adopción
           </h2>
           <p className="text-xs text-stone-500 mt-0.5">
             Consulta el dictamen en tiempo real emitido por cada refugio.
@@ -88,11 +110,17 @@ export const MyApplicationsView: React.FC<MyApplicationsViewProps> = ({ onStartC
               >
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-stone-100">
                   <div className="flex items-center gap-3.5">
-                    <img
-                      src={app.petPhoto}
-                      alt={app.petName}
-                      className="w-14 h-14 rounded-2xl object-cover border border-stone-200 shrink-0"
-                    />
+                    {app.petPhoto ? (
+                      <img
+                        src={app.petPhoto}
+                        alt={app.petName}
+                        className="w-14 h-14 rounded-2xl object-cover border border-stone-200 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-14 h-14 rounded-2xl bg-stone-100 border border-stone-200 flex items-center justify-center shrink-0">
+                        <PawPrint className="w-6 h-6 text-stone-400" />
+                      </div>
+                    )}
                     <div>
                       <h4 className="font-display text-lg font-bold text-stone-900">
                         {app.petName}
@@ -113,7 +141,7 @@ export const MyApplicationsView: React.FC<MyApplicationsViewProps> = ({ onStartC
 
                 <div className="bg-stone-50/70 p-4 rounded-2xl border border-stone-100 text-xs space-y-2">
                   <p className="text-stone-700">
-                    <strong>Estado actual (RF-19):</strong> {statusConfig.desc}
+                    <strong>Estado actual:</strong> {statusConfig.desc}
                   </p>
 
                   {app.resolutionNotes && (
@@ -130,11 +158,14 @@ export const MyApplicationsView: React.FC<MyApplicationsViewProps> = ({ onStartC
 
                   {pet && (
                     <button
-                      onClick={() => startChatWithShelter(pet)}
+                      onClick={async () => {
+                        const channelId = await startChatWithShelter(pet);
+                        if (channelId) onStartChat(pet.id);
+                      }}
                       className="py-2 px-3.5 rounded-xl border border-stone-300 hover:bg-stone-50 text-stone-700 text-xs font-semibold flex items-center gap-1.5 transition-colors"
                     >
                       <MessageSquare className="w-4 h-4 text-amber-600" />
-                      <span>Escribir al Refugio (RF-20)</span>
+                      <span>Escribir al Refugio</span>
                     </button>
                   )}
                 </div>

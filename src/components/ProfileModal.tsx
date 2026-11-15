@@ -1,25 +1,37 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { X, ShieldCheck, User, Camera, MapPin, Phone, Globe, Clock, Check } from 'lucide-react';
+import { X, Camera, MapPin } from 'lucide-react';
 
 interface ProfileModalProps {
   onClose: () => void;
 }
 
 export const ProfileModal: React.FC<ProfileModalProps> = ({ onClose }) => {
-  const { currentUser, setCurrentUser, addNotification } = useApp();
+  const {
+    currentUser,
+    updateUserProfile,
+    userLocation,
+    requestGeolocation,
+    addNotification,
+    logout,
+    setAuthModalOpen
+  } = useApp();
+
+  if (!currentUser) return null;
 
   const [displayName, setDisplayName] = useState(currentUser.displayName);
   const [photoURL, setPhotoURL] = useState(currentUser.photoURL || '');
   const [phone, setPhone] = useState(currentUser.phone || '');
   const [locationZone, setLocationZone] = useState(currentUser.locationZone || '');
 
-  // Shelter specific fields (RF-4)
+  // Shelter specific fields
   const [shelterName, setShelterName] = useState(currentUser.shelterData?.name || currentUser.displayName);
   const [description, setDescription] = useState(currentUser.shelterData?.description || '');
   const [address, setAddress] = useState(currentUser.shelterData?.address || '');
   const [website, setWebsite] = useState(currentUser.shelterData?.website || '');
   const [schedule, setSchedule] = useState(currentUser.shelterData?.schedule || '');
+  const [lat, setLat] = useState<number>(currentUser.shelterData?.lat ?? userLocation?.lat ?? 0);
+  const [lng, setLng] = useState<number>(currentUser.shelterData?.lng ?? userLocation?.lng ?? 0);
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -33,12 +45,20 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ onClose }) => {
     reader.readAsDataURL(file);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleApplyGps = () => {
+    if (userLocation) {
+      setLat(userLocation.lat);
+      setLng(userLocation.lng);
+    } else {
+      requestGeolocation();
+    }
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (currentUser.role === 'refugio') {
-      setCurrentUser(prev => ({
-        ...prev,
+      await updateUserProfile({
         displayName: shelterName,
         photoURL,
         phone,
@@ -50,21 +70,20 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ onClose }) => {
           phone,
           website,
           schedule,
-          lat: prev.shelterData?.lat || -34.5828,
-          lng: prev.shelterData?.lng || -58.4411,
-          customQuestions: prev.shelterData?.customQuestions || []
+          lat: Number(lat) || userLocation?.lat || 0,
+          lng: Number(lng) || userLocation?.lng || 0,
+          customQuestions: currentUser.shelterData?.customQuestions || []
         }
-      }));
-      addNotification('Perfil institucional actualizado', 'Los datos del refugio han sido guardados con éxito (RF-4).', 'system');
+      });
+      addNotification('Perfil institucional actualizado', 'Los datos del refugio han sido guardados en Firestore.', 'system');
     } else {
-      setCurrentUser(prev => ({
-        ...prev,
+      await updateUserProfile({
         displayName,
         photoURL,
         phone,
         locationZone
-      }));
-      addNotification('Perfil de adoptante actualizado', 'Tus datos de residencia y contacto fueron actualizados (RF-3).', 'system');
+      });
+      addNotification('Perfil de adoptante actualizado', 'Tus datos de residencia y contacto fueron actualizados.', 'system');
     }
 
     onClose();
@@ -96,7 +115,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ onClose }) => {
           <div>
             <div className="flex items-center gap-1.5">
               <h3 className="font-display text-xl font-bold text-stone-900">
-                {currentUser.role === 'refugio' ? 'Perfil Institucional de Refugio (RF-4)' : 'Gestión de Perfil Adoptante (RF-3)'}
+                {currentUser.role === 'refugio' ? 'Perfil Institucional de Refugio' : 'Gestión de Perfil Adoptante'}
               </h3>
             </div>
             <p className="text-xs text-stone-500">
@@ -131,7 +150,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ onClose }) => {
               </div>
 
               <div>
-                <label className="font-semibold text-stone-700 block mb-1">Teléfono de Contacto (RF-3)</label>
+                <label className="font-semibold text-stone-700 block mb-1">Teléfono de Contacto</label>
                 <input
                   type="tel"
                   required
@@ -155,7 +174,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ onClose }) => {
               </div>
             </>
           ) : (
-            /* SHELTER FIELDS (RF-4) */
+            /* SHELTER FIELDS */
             <>
               <div>
                 <label className="font-semibold text-stone-700 block mb-1">Nombre Oficial del Refugio</label>
@@ -180,7 +199,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ onClose }) => {
               </div>
 
               <div>
-                <label className="font-semibold text-stone-700 block mb-1">Dirección Física Verificada (RF-4)</label>
+                <label className="font-semibold text-stone-700 block mb-1">Dirección Física Verificada</label>
                 <input
                   type="text"
                   required
@@ -219,27 +238,74 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ onClose }) => {
                   type="text"
                   value={schedule}
                   onChange={(e) => setSchedule(e.target.value)}
-                  placeholder="Lunes a Sábado de 10 a 18 hs"
+                  placeholder="Ej. Lunes a Sábado de 10 a 18 hs"
                   className="w-full p-2.5 rounded-xl border border-stone-300"
                 />
+              </div>
+
+              <div className="p-3 bg-stone-50 rounded-2xl border border-stone-200 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-stone-700 flex items-center gap-1">
+                    <MapPin className="w-3.5 h-3.5 text-[#C85A32]" />
+                    Coordenadas del Refugio en el Mapa
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleApplyGps}
+                    className="py-1 px-2.5 rounded-lg bg-[#2B3E32] text-white text-[11px] font-semibold hover:bg-[#1f2e24]"
+                  >
+                    Detectar GPS actual
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="number"
+                    step="any"
+                    value={lat || ''}
+                    onChange={(e) => setLat(Number(e.target.value))}
+                    placeholder="Latitud"
+                    className="p-2 rounded-lg border border-stone-300 bg-white text-[11px]"
+                  />
+                  <input
+                    type="number"
+                    step="any"
+                    value={lng || ''}
+                    onChange={(e) => setLng(Number(e.target.value))}
+                    placeholder="Longitud"
+                    className="p-2 rounded-lg border border-stone-300 bg-white text-[11px]"
+                  />
+                </div>
               </div>
             </>
           )}
 
-          <div className="pt-3 flex justify-end gap-2 border-t border-stone-100">
+          <div className="pt-3 flex items-center justify-between gap-2 border-t border-stone-100">
             <button
               type="button"
-              onClick={onClose}
-              className="py-2.5 px-4 rounded-xl border border-stone-300 text-stone-700 font-semibold"
+              onClick={() => {
+                logout();
+                onClose();
+                setAuthModalOpen(true);
+              }}
+              className="py-2.5 px-3 rounded-xl text-rose-600 hover:bg-rose-50 font-semibold text-xs transition-colors"
             >
-              Cancelar
+              Cerrar Sesión
             </button>
-            <button
-              type="submit"
-              className="py-2.5 px-5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold shadow-xs"
-            >
-              Guardar Cambios
-            </button>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="py-2.5 px-4 rounded-xl border border-stone-300 text-stone-700 font-semibold"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="py-2.5 px-5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold shadow-xs"
+              >
+                Guardar Cambios
+              </button>
+            </div>
           </div>
         </form>
       </div>

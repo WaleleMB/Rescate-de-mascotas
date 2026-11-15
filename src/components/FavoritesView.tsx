@@ -31,7 +31,7 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
               Mascotas Favoritas ({favoritePets.length})
             </h2>
             <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
-              <Heart className="w-3 h-3 text-rose-500 fill-current" /> Guardadas en privado (RF-24)
+              <Heart className="w-3 h-3 text-rose-500 fill-current" /> Guardadas en favoritos
             </span>
           </div>
           <p className="text-xs text-stone-500 mt-1">
@@ -43,7 +43,7 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
         <div className="flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-stone-100 text-stone-700 text-xs border border-stone-200">
           <WifiOff className="w-4 h-4 text-stone-500" />
           <span>
-            <strong>Caché Offline (RF-29):</strong> Accesibles sin internet
+            <strong>Caché Offline:</strong> Accesibles sin internet
           </span>
         </div>
       </div>

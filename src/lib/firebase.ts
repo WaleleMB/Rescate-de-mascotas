@@ -1,23 +1,29 @@
 import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
-import { 
-  getAuth, 
-  signInWithEmailAndPassword, 
-  createUserWithEmailAndPassword, 
-  signOut as fbSignOut, 
+import {
+  getAuth,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signOut as fbSignOut,
   onAuthStateChanged,
   updateProfile,
+  GoogleAuthProvider,
+  signInWithPopup,
   Auth,
   User as FirebaseUser
 } from 'firebase/auth';
-import { 
-  getFirestore, 
+import {
+  getFirestore,
   Firestore,
   collection,
   doc,
   setDoc,
+  updateDoc,
+  deleteDoc,
   getDoc,
   getDocs,
   query,
+  where,
+  orderBy,
   onSnapshot
 } from 'firebase/firestore';
 
@@ -33,6 +39,7 @@ export const firebaseConfig = {
 let app: FirebaseApp;
 let auth: Auth;
 let db: Firestore;
+const googleProvider = new GoogleAuthProvider();
 
 try {
   app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
@@ -42,5 +49,27 @@ try {
   console.warn("Firebase initialization notice:", error);
 }
 
-export { app, auth, db, signInWithEmailAndPassword, createUserWithEmailAndPassword, fbSignOut, onAuthStateChanged, updateProfile };
+export {
+  app,
+  auth,
+  db,
+  googleProvider,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signInWithPopup,
+  fbSignOut,
+  onAuthStateChanged,
+  updateProfile,
+  collection,
+  doc,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  getDoc,
+  getDocs,
+  query,
+  where,
+  orderBy,
+  onSnapshot
+};
 export type { FirebaseUser };

@@ -18,9 +18,12 @@ import {
   Eye,
   Calendar,
   MessageSquare,
-  Sparkles
+  Sparkles,
+  PawPrint,
+  Lock
 } from 'lucide-react';
 import { Pet, AdoptionQuestion } from '../types';
+import { generateRescueStory, evaluateApplicationWithAi } from '../lib/gemini';
 
 export const ShelterDashboard: React.FC = () => {
   const { 
@@ -34,16 +37,15 @@ export const ShelterDashboard: React.FC = () => {
     updateApplicationStatus,
     shelterQuestions,
     updateShelterQuestions,
-    startChatWithShelter
+    userLocation,
+    setAuthModalOpen
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'pets' | 'new-pet' | 'applications' | 'questions' | 'metrics'>('pets');
 
-  // Filter only pets owned by this shelter or display all if general admin
-  const shelterPets = pets.filter(p => p.shelterId === currentUser.id || currentUser.id === 'shelter-1');
-
-  // Filter applications received by this shelter
-  const shelterApps = applications.filter(a => a.shelterId === currentUser.id || a.shelterId === 'shelter-1');
+  // Filter only pets and applications owned by this authenticated shelter
+  const shelterPets = currentUser ? pets.filter(p => p.shelterId === currentUser.id) : [];
+  const shelterApps = currentUser ? applications.filter(a => a.shelterId === currentUser.id) : [];
 
   // --- NEW PET FORM STATE (RF-6, RF-7, RF-8) ---
   const [name, setName] = useState('');
@@ -55,7 +57,7 @@ export const ShelterDashboard: React.FC = () => {
   const [gender, setGender] = useState<'macho' | 'hembra'>('macho');
   const [energyLevel, setEnergyLevel] = useState<'Bajo' | 'Medio' | 'Alto'>('Medio');
   const [temperamentInput, setTemperamentInput] = useState('');
-  const [temperaments, setTemperaments] = useState<string[]>(['Cariñoso', 'Tranquilo']);
+  const [temperaments, setTemperaments] = useState<string[]>([]);
   const [description, setDescription] = useState('');
   const [isUrgent, setIsUrgent] = useState(false);
 
@@ -64,37 +66,76 @@ export const ShelterDashboard: React.FC = () => {
   const [compDogs, setCompDogs] = useState(true);
   const [compCats, setCompCats] = useState(false);
 
-  // Medical History (RF-7)
-  const [castrated, setCastrated] = useState(true);
-  const [castrationDate, setCastrationDate] = useState('2026-05-10');
-  const [dewormed, setDewormed] = useState(true);
-  const [dewormingDate, setDewormingDate] = useState('2026-08-01');
+  // Medical History
+  const [castrated, setCastrated] = useState(false);
+  const [castrationDate, setCastrationDate] = useState('');
+  const [dewormed, setDewormed] = useState(false);
+  const [dewormingDate, setDewormingDate] = useState('');
   const [vaccineName, setVaccineName] = useState('');
   const [vaccineDate, setVaccineDate] = useState('');
-  const [vaccinesList, setVaccinesList] = useState<{ name: string; date: string }[]>([
-    { name: 'Antirrábica Anual', date: '2026-06-15' },
-    { name: 'Vacuna Polivalente', date: '2026-06-15' }
-  ]);
+  const [vaccinesList, setVaccinesList] = useState<{ name: string; date: string }[]>([]);
   const [treatmentInput, setTreatmentInput] = useState('');
   const [treatmentsList, setTreatmentsList] = useState<string[]>([]);
 
-  // Photos (RF-8: camera / mobile gallery upload)
-  const [photosList, setPhotosList] = useState<string[]>([
-    'https://images.unsplash.com/photo-1543466835-00a7907e9de1?auto=format&fit=crop&w=800&q=80'
-  ]);
+  // Photos (camera / gallery / URL)
+  const [photosList, setPhotosList] = useState<string[]>([]);
   const [photoUrlInput, setPhotoUrlInput] = useState('');
 
   // Editing existing pet modal
   const [editingPet, setEditingPet] = useState<Pet | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   // Resolution note state for applications
   const [resolutionNotes, setResolutionNotes] = useState<Record<string, string>>({});
 
-  // Question builder state (RF-15)
+  // Question builder state
   const [newQuestionText, setNewQuestionText] = useState('');
   const [newQuestionType, setNewQuestionType] = useState<'text' | 'boolean' | 'choice'>('text');
   const [newQuestionRequired, setNewQuestionRequired] = useState(true);
   const [newQuestionOptions, setNewQuestionOptions] = useState('');
+
+  // Gemini AI features
+  const [generatingAiStory, setGeneratingAiStory] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiEvaluations, setAiEvaluations] = useState<Record<string, { score: number; verdict: string; observations: string[] }>>({});
+  const [evaluatingAppId, setEvaluatingAppId] = useState<string | null>(null);
+
+  const handleGenerateAiStory = async () => {
+    if (!name) return;
+    setGeneratingAiStory(true);
+    setAiError(null);
+    try {
+      const story = await generateRescueStory({
+        name,
+        species,
+        breed: breed || 'Mestizo',
+        age: `${ageYears} años ${ageMonths > 0 ? `y ${ageMonths} meses` : ''}`,
+        personality: temperaments
+      });
+      setDescription(story);
+    } catch (e: any) {
+      setAiError(e?.message || 'No se pudo generar la historia con Gemini AI.');
+    } finally {
+      setGeneratingAiStory(false);
+    }
+  };
+
+  const handleEvaluateAppWithAi = async (appId: string) => {
+    const app = shelterApps.find(a => a.id === appId);
+    const pet = pets.find(p => p.id === app?.petId);
+    if (!app || !pet) return;
+
+    setEvaluatingAppId(appId);
+    setAiError(null);
+    try {
+      const evaluation = await evaluateApplicationWithAi(pet, app);
+      setAiEvaluations(prev => ({ ...prev, [appId]: evaluation }));
+    } catch (e: any) {
+      setAiError(e?.message || 'No se pudo auditar la postulación con Gemini AI.');
+    } finally {
+      setEvaluatingAppId(null);
+    }
+  };
 
   // Handlers for dynamic lists
   const handleAddTemperament = () => {
@@ -142,10 +183,11 @@ export const ShelterDashboard: React.FC = () => {
     }
   };
 
-  const handleCreatePet = (e: React.FormEvent) => {
+  const handleCreatePet = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!currentUser || currentUser.role !== 'refugio') return;
 
-    addPet({
+    await addPet({
       name,
       species,
       breed: breed || 'Mestizo',
@@ -153,7 +195,7 @@ export const ShelterDashboard: React.FC = () => {
       ageMonths: Number(ageMonths),
       size,
       gender,
-      temperament: temperaments.length > 0 ? temperaments : ['Cariñoso', 'Sociable'],
+      temperament: temperaments,
       energyLevel,
       compatibility: {
         children: compChildren,
@@ -163,29 +205,35 @@ export const ShelterDashboard: React.FC = () => {
       },
       medicalHistory: {
         castrated,
-        castrationDate: castrated ? castrationDate : undefined,
+        castrationDate: castrated && castrationDate ? castrationDate : undefined,
         dewormed,
-        dewormingDate: dewormed ? dewormingDate : undefined,
+        dewormingDate: dewormed && dewormingDate ? dewormingDate : undefined,
         vaccines: vaccinesList,
         currentTreatments: treatmentsList,
         records: []
       },
-      photos: photosList.length > 0 ? photosList : ['https://images.unsplash.com/photo-1543466835-00a7907e9de1?auto=format&fit=crop&w=800&q=80'],
+      photos: photosList,
       status: 'en_adopcion',
       isUrgent,
       shelterId: currentUser.id,
       shelterName: currentUser.shelterData?.name || currentUser.displayName,
       location: {
-        address: currentUser.shelterData?.address || 'Palermo, CABA',
-        lat: currentUser.shelterData?.lat || -34.5828,
-        lng: currentUser.shelterData?.lng || -34.4411
+        address: currentUser.shelterData?.address || currentUser.locationZone || '',
+        lat: currentUser.shelterData?.lat ?? userLocation?.lat ?? 0,
+        lng: currentUser.shelterData?.lng ?? userLocation?.lng ?? 0
       },
       description
     });
 
     // Reset form
     setName('');
+    setBreed('');
+    setTemperaments([]);
+    setVaccinesList([]);
+    setTreatmentsList([]);
+    setPhotosList([]);
     setDescription('');
+    setIsUrgent(false);
     setActiveTab('pets');
   };
 
@@ -219,8 +267,40 @@ export const ShelterDashboard: React.FC = () => {
   const inProcessCount = shelterPets.filter(p => p.status === 'en_proceso').length;
   const adoptionRate = shelterPets.length > 0 ? Math.round((totalAdopted / shelterPets.length) * 100) : 0;
 
+  // Access control: strictly verified shelter accounts
+  if (!currentUser || currentUser.role !== 'refugio') {
+    return (
+      <div className="bg-white rounded-3xl p-12 text-center border border-stone-200 shadow-xs space-y-4 max-w-xl mx-auto">
+        <div className="w-16 h-16 rounded-full bg-amber-50 text-[#C85A32] flex items-center justify-center mx-auto border border-amber-200">
+          <Lock className="w-7 h-7" />
+        </div>
+        <h2 className="font-serif text-2xl font-bold text-stone-900">
+          Panel Exclusivo para Refugios Verificados
+        </h2>
+        <p className="text-xs text-stone-600 leading-relaxed">
+          Para publicar rescates, administrar fichas médicas y evaluar postulaciones de adopción, inicia sesión o registra tu cuenta con rol de Refugio / Rescatista.
+        </p>
+        {!currentUser && (
+          <button
+            onClick={() => setAuthModalOpen(true)}
+            className="py-2.5 px-6 rounded-xl bg-[#C85A32] hover:bg-[#B34E27] text-white text-xs font-semibold shadow-xs cursor-pointer"
+          >
+            Iniciar Sesión o Registrar Refugio
+          </button>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
+      {aiError && (
+        <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center justify-between">
+          <span>{aiError}</span>
+          <button onClick={() => setAiError(null)} className="font-bold px-2">×</button>
+        </div>
+      )}
+
       {/* Top Header Card */}
       <div className="bg-white rounded-3xl p-6 border border-stone-200 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
@@ -237,11 +317,11 @@ export const ShelterDashboard: React.FC = () => {
                 {currentUser.shelterData?.name || currentUser.displayName}
               </h2>
               <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                <ShieldCheck className="w-3.5 h-3.5" /> Rol Verificado (RF-5)
+                <ShieldCheck className="w-3.5 h-3.5" /> Rol Verificado
               </span>
             </div>
             <p className="text-xs text-stone-500 mt-0.5">
-              {currentUser.shelterData?.address || 'Dirección oficial verificada'} · {currentUser.email}
+              {currentUser.shelterData?.address || 'Completa la dirección desde tu Perfil'} · {currentUser.email}
             </p>
           </div>
         </div>
@@ -263,7 +343,7 @@ export const ShelterDashboard: React.FC = () => {
             }`}
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Publicar (RF-6)</span>
+            <span>Publicar</span>
           </button>
           <button
             onClick={() => setActiveTab('applications')}
@@ -284,7 +364,7 @@ export const ShelterDashboard: React.FC = () => {
               activeTab === 'questions' ? 'bg-white text-stone-900 shadow-xs font-semibold' : 'text-stone-600 hover:text-stone-900'
             }`}
           >
-            Preguntas (RF-15)
+            Preguntas
           </button>
           <button
             onClick={() => setActiveTab('metrics')}
@@ -292,7 +372,7 @@ export const ShelterDashboard: React.FC = () => {
               activeTab === 'metrics' ? 'bg-white text-stone-900 shadow-xs font-semibold' : 'text-stone-600 hover:text-stone-900'
             }`}
           >
-            Métricas (RF-27)
+            Métricas
           </button>
         </div>
       </div>
@@ -312,6 +392,13 @@ export const ShelterDashboard: React.FC = () => {
             </button>
           </div>
 
+          {shelterPets.length === 0 ? (
+            <div className="bg-white p-10 rounded-3xl text-center border border-stone-200 space-y-2">
+              <PawPrint className="w-10 h-10 text-stone-300 mx-auto" />
+              <p className="text-stone-700 text-sm font-semibold">Todavía no has publicado animales en adopción</p>
+              <p className="text-stone-400 text-xs">Haz clic en "Publicar Nueva Mascota" para cargar la primera ficha.</p>
+            </div>
+          ) : (
           <div className="grid grid-cols-1 gap-3">
             {shelterPets.map(pet => (
               <div 
@@ -319,11 +406,17 @@ export const ShelterDashboard: React.FC = () => {
                 className="bg-white p-4 rounded-2xl border border-stone-200/90 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
               >
                 <div className="flex items-center gap-3.5">
-                  <img
-                    src={pet.photos[0]}
-                    alt={pet.name}
-                    className="w-16 h-16 rounded-xl object-cover border border-stone-200 shrink-0"
-                  />
+                  {pet.photos[0] ? (
+                    <img
+                      src={pet.photos[0]}
+                      alt={pet.name}
+                      className="w-16 h-16 rounded-xl object-cover border border-stone-200 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-16 h-16 rounded-xl bg-stone-100 border border-stone-200 flex items-center justify-center shrink-0">
+                      <PawPrint className="w-6 h-6 text-stone-400" />
+                    </div>
+                  )}
                   <div>
                     <div className="flex items-center gap-2">
                       <h4 className="font-display text-lg font-bold text-stone-900">{pet.name}</h4>
@@ -342,10 +435,10 @@ export const ShelterDashboard: React.FC = () => {
                   </div>
                 </div>
 
-                {/* RF-9: Estado en tiempo real + RF-10: Edición/Baja */}
+                {/* Estado en tiempo real + Edición/Baja */}
                 <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto justify-end">
                   <div className="text-right">
-                    <span className="text-[10px] text-stone-400 block mb-0.5">Estado (RF-9):</span>
+                    <span className="text-[10px] text-stone-400 block mb-0.5">Estado:</span>
                     <select
                       value={pet.status}
                       onChange={(e) => updatePetStatus(pet.id, e.target.value as Pet['status'])}
@@ -365,32 +458,49 @@ export const ShelterDashboard: React.FC = () => {
                     >
                       <Edit3 className="w-4 h-4" />
                     </button>
-                    <button
-                      onClick={() => {
-                        if (confirm(`¿Dar de baja y eliminar permanentemente a ${pet.name}? (RF-10)`)) {
-                          deletePet(pet.id);
-                        }
-                      }}
-                      title="Dar de baja / Eliminar (RF-10)"
-                      className="p-2 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 transition-colors"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    {confirmDeleteId === pet.id ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          onClick={() => {
+                            deletePet(pet.id);
+                            setConfirmDeleteId(null);
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold"
+                        >
+                          Confirmar baja
+                        </button>
+                        <button
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="px-2 py-1.5 rounded-xl border border-stone-200 text-stone-600 text-[11px]"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        onClick={() => setConfirmDeleteId(pet.id)}
+                        title="Dar de baja / Eliminar"
+                        className="p-2 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 transition-colors"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
             ))}
           </div>
+          )}
         </div>
       )}
 
-      {/* --- TAB 2: PUBLICAR MASCOTA (RF-6, RF-7, RF-8) --- */}
+      {/* --- TAB 2: PUBLICAR MASCOTA --- */}
       {activeTab === 'new-pet' && (
         <form onSubmit={handleCreatePet} className="bg-white rounded-3xl p-6 border border-stone-200 shadow-xs space-y-6">
           <div className="border-b border-stone-100 pb-4">
             <span className="text-xs uppercase font-bold tracking-wider text-amber-600">Formulario Dinámico</span>
             <h3 className="font-display text-2xl font-bold text-stone-900">
-              Publicar Nuevo Rescate para Adopción (RF-6, RF-7, RF-8)
+              Publicar Nuevo Rescate para Adopción
             </h3>
             <p className="text-xs text-stone-500">
               Solo cuentas con rol verificado de refugio tienen acceso a este formulario.
@@ -400,7 +510,7 @@ export const ShelterDashboard: React.FC = () => {
           {/* Section 1: Basic Info */}
           <div className="space-y-4">
             <h4 className="text-sm font-bold uppercase tracking-wider text-stone-800">
-              1. Datos Básicos del Animal (RF-6)
+              1. Datos Básicos del Animal
             </h4>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -553,7 +663,7 @@ export const ShelterDashboard: React.FC = () => {
                       onChange={(e) => setIsUrgent(e.target.checked)}
                       className="rounded text-rose-600 focus:ring-rose-500"
                     />
-                    <span className="font-bold text-rose-600">Marcar como Caso Urgente (RF-11)</span>
+                    <span className="font-bold text-rose-600">Marcar como Caso Urgente</span>
                   </label>
                 </div>
               </div>
@@ -594,11 +704,11 @@ export const ShelterDashboard: React.FC = () => {
             </div>
           </div>
 
-          {/* Section 2: Medical History (RF-7) */}
+          {/* Section 2: Medical History */}
           <div className="space-y-4 pt-4 border-t border-stone-100">
             <div className="flex items-center justify-between">
               <h4 className="text-sm font-bold uppercase tracking-wider text-stone-800">
-                2. Historial Médico Flexible (RF-7)
+                2. Historial Médico Flexible
               </h4>
               <span className="text-xs text-stone-500">Bloques dinámicos de vacunación y cirugías</span>
             </div>
@@ -734,10 +844,10 @@ export const ShelterDashboard: React.FC = () => {
             </div>
           </div>
 
-          {/* Section 3: Photos (RF-8) */}
+          {/* Section 3: Photos */}
           <div className="space-y-4 pt-4 border-t border-stone-100">
             <h4 className="text-sm font-bold uppercase tracking-wider text-stone-800">
-              3. Fotos Multimedia desde Móvil / Web (RF-8)
+              3. Fotos Multimedia desde Móvil / Web
             </h4>
 
             {/* Camera / File upload input */}
@@ -811,16 +921,27 @@ export const ShelterDashboard: React.FC = () => {
             )}
           </div>
 
-          {/* Description & Story */}
+          {/* Description & Story with Gemini AI Button */}
           <div className="space-y-2 pt-4 border-t border-stone-100">
-            <label className="block text-xs font-semibold text-stone-700">Historia & Descripción del Rescate</label>
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-semibold text-stone-700">Historia & Descripción del Rescate</label>
+              <button
+                type="button"
+                onClick={handleGenerateAiStory}
+                disabled={generatingAiStory || !name}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-[#edf4ee] hover:bg-[#deede0] border border-[#cde0d0] text-[#1c4728] text-xs font-semibold transition-colors disabled:opacity-50"
+              >
+                <Sparkles className={`w-3.5 h-3.5 text-[#246135] ${generatingAiStory ? 'animate-spin' : ''}`} />
+                <span>{generatingAiStory ? 'Generando con Gemini AI...' : '✨ Redactar con Gemini AI'}</span>
+              </button>
+            </div>
             <textarea
               required
               rows={4}
-              placeholder="Cuéntanos dónde fue encontrado, sus hábitos, qué familia busca..."
+              placeholder="Cuéntanos dónde fue encontrado, sus hábitos, qué familia busca... (o usa el botón de Gemini AI arriba para redactar una historia automáticamente)"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full text-xs p-3 rounded-xl border border-stone-300 focus:ring-2 focus:ring-amber-500"
+              className="w-full text-xs p-3 rounded-xl border border-stone-300 focus:ring-2 focus:ring-[#c85a32]"
             />
           </div>
 
@@ -843,12 +964,12 @@ export const ShelterDashboard: React.FC = () => {
         </form>
       )}
 
-      {/* --- TAB 3: SOLICITUDES RECIBIDAS (RF-17, RF-18, RF-19) --- */}
+      {/* --- TAB 3: SOLICITUDES RECIBIDAS --- */}
       {activeTab === 'applications' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="font-display text-xl font-bold text-stone-900">
-              Panel de Postulaciones Recibidas (RF-17, RF-18)
+              Panel de Postulaciones Recibidas
             </h3>
             <span className="text-xs text-stone-500">
               Agrupadas por candidato y vinculadas al animal
@@ -875,11 +996,17 @@ export const ShelterDashboard: React.FC = () => {
                     {/* Header */}
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-stone-100">
                       <div className="flex items-center gap-3">
-                        <img
-                          src={app.petPhoto}
-                          alt={app.petName}
-                          className="w-12 h-12 rounded-xl object-cover border border-stone-200 shrink-0"
-                        />
+                        {app.petPhoto ? (
+                          <img
+                            src={app.petPhoto}
+                            alt={app.petName}
+                            className="w-12 h-12 rounded-xl object-cover border border-stone-200 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-12 h-12 rounded-xl bg-stone-100 border border-stone-200 flex items-center justify-center shrink-0">
+                            <PawPrint className="w-5 h-5 text-stone-400" />
+                          </div>
+                        )}
                         <div>
                           <div className="flex items-center gap-2">
                             <span className="text-xs text-stone-500">Postulación por</span>
@@ -923,6 +1050,36 @@ export const ShelterDashboard: React.FC = () => {
                       </div>
                     )}
 
+                    {/* Gemini AI Evaluation Box */}
+                    {aiEvaluations[app.id] ? (
+                      <div className="p-3.5 bg-[#edf4ee] border border-[#cde0d0] rounded-2xl text-xs space-y-1.5">
+                        <div className="flex items-center justify-between font-bold text-[#1c4728]">
+                          <span className="flex items-center gap-1.5">
+                            <Sparkles className="w-3.5 h-3.5 text-[#246135]" />
+                            <span>Auditoría Gemini AI: Veredicto {aiEvaluations[app.id].verdict}</span>
+                          </span>
+                          <span className="bg-[#246135] text-white px-2 py-0.5 rounded text-[11px]">
+                            {aiEvaluations[app.id].score}% Compatibilidad
+                          </span>
+                        </div>
+                        <ul className="list-disc list-inside text-stone-700 space-y-0.5 text-[11px]">
+                          {aiEvaluations[app.id].observations.map((obs, i) => (
+                            <li key={i}>{obs}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleEvaluateAppWithAi(app.id)}
+                        disabled={evaluatingAppId === app.id}
+                        className="py-1.5 px-3 rounded-xl border border-[#cde0d0] bg-[#edf4ee] hover:bg-[#deede0] text-[#1c4728] text-xs font-semibold flex items-center gap-1.5 transition-colors w-fit"
+                      >
+                        <Sparkles className={`w-3.5 h-3.5 text-[#246135] ${evaluatingAppId === app.id ? 'animate-spin' : ''}`} />
+                        <span>{evaluatingAppId === app.id ? 'Analizando con Gemini AI...' : '✨ Auditar Postulación con Gemini AI'}</span>
+                      </button>
+                    )}
+
                     {/* RF-18: Dictaminar Resolución */}
                     <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
                       <input
@@ -962,13 +1119,13 @@ export const ShelterDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* --- TAB 4: CREADOR DE FORMULARIOS (RF-15) --- */}
+      {/* --- TAB 4: CREADOR DE FORMULARIOS --- */}
       {activeTab === 'questions' && (
         <div className="bg-white rounded-3xl p-6 border border-stone-200 shadow-xs space-y-6">
           <div>
             <span className="text-xs uppercase font-bold tracking-wider text-amber-600">Personalización</span>
             <h3 className="font-display text-2xl font-bold text-stone-900">
-              Creador de Formularios de Adopción (RF-15)
+              Creador de Formularios de Adopción
             </h3>
             <p className="text-xs text-stone-500">
               Estructura las preguntas personalizadas que todo adoptante deberá responder al postularse a tus animales.
@@ -1071,11 +1228,11 @@ export const ShelterDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* --- TAB 5: MÉTRICAS DEL REFUGIO (RF-27) --- */}
+      {/* --- TAB 5: MÉTRICAS DEL REFUGIO --- */}
       {activeTab === 'metrics' && (
         <div className="space-y-6">
           <div className="bg-white rounded-3xl p-6 border border-stone-200 shadow-xs">
-            <span className="text-xs uppercase font-bold tracking-wider text-amber-600">Analítica & Impacto (RF-27)</span>
+            <span className="text-xs uppercase font-bold tracking-wider text-amber-600">Analítica & Impacto</span>
             <h3 className="font-display text-2xl font-bold text-stone-900">
               Métricas Operativas del Refugio
             </h3>
@@ -1123,7 +1280,13 @@ export const ShelterDashboard: React.FC = () => {
                   return (
                     <div key={p.id} className="p-3 bg-stone-50 rounded-xl border border-stone-200 flex items-center justify-between gap-4">
                       <div className="flex items-center gap-3 w-48 shrink-0">
-                        <img src={p.photos[0]} alt="" className="w-8 h-8 rounded-lg object-cover" />
+                        {p.photos[0] ? (
+                          <img src={p.photos[0]} alt="" className="w-8 h-8 rounded-lg object-cover" />
+                        ) : (
+                          <div className="w-8 h-8 rounded-lg bg-stone-200 flex items-center justify-center">
+                            <PawPrint className="w-4 h-4 text-stone-500" />
+                          </div>
+                        )}
                         <span className="font-semibold text-xs text-stone-900 truncate">{p.name}</span>
                       </div>
 
@@ -1146,13 +1309,13 @@ export const ShelterDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* EDIT PET MODAL (RF-10) */}
+      {/* EDIT PET MODAL */}
       {editingPet && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/60 backdrop-blur-xs">
           <div className="bg-white rounded-3xl p-6 max-w-lg w-full border border-stone-200 shadow-xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <h3 className="font-display text-xl font-bold text-stone-900">
-                Editar Publicación de {editingPet.name} (RF-10)
+                Editar Publicación de {editingPet.name}
               </h3>
               <button onClick={() => setEditingPet(null)} className="text-stone-400 hover:text-stone-700">×</button>
             </div>

@@ -1,119 +1,147 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { 
-  Pet, 
-  UserProfile, 
-  LostPetReport, 
-  SuccessStory, 
-  ChatMessage, 
-  ChatChannel, 
-  AppNotification, 
-  AdoptionApplication, 
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import {
+  Pet,
+  UserProfile,
+  LostPetReport,
+  SuccessStory,
+  ChatMessage,
+  ChatChannel,
+  AppNotification,
+  AdoptionApplication,
   UserRole,
-  AdoptionQuestion 
+  AdoptionQuestion
 } from '../types';
-import { 
-  INITIAL_PETS, 
-  INITIAL_SHELTERS, 
-  INITIAL_LOST_PETS, 
-  INITIAL_SUCCESS_STORIES, 
-  INITIAL_APPLICATIONS, 
-  INITIAL_CHANNELS, 
-  INITIAL_MESSAGES 
-} from '../lib/initialData';
-import { auth, signInWithEmailAndPassword, createUserWithEmailAndPassword, fbSignOut } from '../lib/firebase';
+import {
+  auth,
+  db,
+  googleProvider,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signInWithPopup,
+  fbSignOut,
+  onAuthStateChanged,
+  updateProfile,
+  collection,
+  doc,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  getDoc,
+  query,
+  where,
+  onSnapshot
+} from '../lib/firebase';
 
-interface GeoLocation {
+export interface GeoLocation {
   lat: number;
   lng: number;
   city?: string;
   accuracy?: number;
 }
 
+function stripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map(stripUndefined) as unknown as T;
+  }
+  if (value !== null && typeof value === 'object') {
+    const result: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        result[k] = stripUndefined(v);
+      }
+    }
+    return result as T;
+  }
+  return value;
+}
+
+function readCachedArray<T>(key: string): T[] {
+  try {
+    const saved = localStorage.getItem(key);
+    if (!saved) return [];
+    const parsed = JSON.parse(saved);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 interface AppContextType {
-  currentUser: UserProfile;
-  setCurrentUser: React.Dispatch<React.SetStateAction<UserProfile>>;
-  switchRole: (role: UserRole) => void;
-  switchPredefinedUser: (type: 'adopter' | 'shelter1' | 'shelter2') => void;
-  
+  currentUser: UserProfile | null;
+  authLoading: boolean;
+  updateUserProfile: (updates: Partial<UserProfile>) => Promise<void>;
+
+  // Shelters (loaded from Firestore users where role === 'refugio')
+  shelters: UserProfile[];
+
   // Pets
   pets: Pet[];
-  addPet: (pet: Omit<Pet, 'id' | 'reportsCount' | 'viewsCount' | 'createdAt' | 'updatedAt'>) => void;
-  updatePet: (id: string, updates: Partial<Pet>) => void;
-  deletePet: (id: string) => void;
-  updatePetStatus: (id: string, status: Pet['status']) => void;
-  incrementPetView: (id: string) => void;
-  reportPet: (id: string, reason: string) => { success: boolean; message: string; autoHidden: boolean };
-  
+  addPet: (pet: Omit<Pet, 'id' | 'reportsCount' | 'viewsCount' | 'createdAt' | 'updatedAt'>) => Promise<void>;
+  updatePet: (id: string, updates: Partial<Pet>) => Promise<void>;
+  deletePet: (id: string) => Promise<void>;
+  updatePetStatus: (id: string, status: Pet['status']) => Promise<void>;
+  incrementPetView: (id: string) => Promise<void>;
+  reportPet: (id: string, reason: string) => Promise<{ success: boolean; message: string; autoHidden: boolean }>;
+
   // Favorites
   favorites: string[];
-  toggleFavorite: (petId: string) => void;
+  toggleFavorite: (petId: string) => Promise<void>;
   isFavorite: (petId: string) => boolean;
-  
+
   // Geolocation & Distance
   userLocation: GeoLocation | null;
   requestGeolocation: () => void;
   calculateDistance: (lat: number, lng: number) => number | null;
-  
+
   // Adoption Applications
   applications: AdoptionApplication[];
-  submitApplication: (appData: Omit<AdoptionApplication, 'id' | 'createdAt' | 'updatedAt' | 'status'>) => void;
-  updateApplicationStatus: (id: string, status: 'en_revision' | 'aceptada' | 'rechazada', notes?: string) => void;
-  
-  // Shelter Questions (RF-15)
+  submitApplication: (appData: Omit<AdoptionApplication, 'id' | 'createdAt' | 'updatedAt' | 'status'>) => Promise<void>;
+  updateApplicationStatus: (id: string, status: 'en_revision' | 'aceptada' | 'rechazada', notes?: string) => Promise<void>;
+
+  // Shelter Questions
   shelterQuestions: AdoptionQuestion[];
-  updateShelterQuestions: (questions: AdoptionQuestion[]) => void;
-  
-  // Lost Pets (RF-22, RF-23)
+  updateShelterQuestions: (questions: AdoptionQuestion[]) => Promise<void>;
+
+  // Lost Pets
   lostPets: LostPetReport[];
-  reportLostPet: (data: Omit<LostPetReport, 'id' | 'createdAt' | 'resolved'>) => void;
-  resolveLostPet: (id: string) => void;
-  
-  // Chat (RF-20, RF-21)
+  reportLostPet: (data: Omit<LostPetReport, 'id' | 'createdAt' | 'resolved'>) => Promise<void>;
+  resolveLostPet: (id: string) => Promise<void>;
+
+  // Chat
   channels: ChatChannel[];
   messages: ChatMessage[];
   currentChannelId: string | null;
   setCurrentChannelId: (id: string | null) => void;
-  sendMessage: (channelId: string, text: string, imageURL?: string) => void;
-  startChatWithShelter: (pet: Pet) => string;
-  
-  // Success Stories (RF-28)
+  sendMessage: (channelId: string, text: string, imageURL?: string) => Promise<void>;
+  startChatWithShelter: (pet: Pet) => Promise<string | null>;
+
+  // Success Stories
   successStories: SuccessStory[];
-  addSuccessStory: (story: Omit<SuccessStory, 'id' | 'likes' | 'date' | 'likedBy'>) => void;
-  toggleLikeStory: (id: string) => void;
-  
-  // Notifications (RF-19, RF-23)
+  addSuccessStory: (story: Omit<SuccessStory, 'id' | 'likes' | 'date' | 'likedBy'>) => Promise<void>;
+  toggleLikeStory: (id: string) => Promise<void>;
+
+  // Notifications
   notifications: AppNotification[];
   unreadNotificationCount: number;
   markNotificationAsRead: (id: string) => void;
   clearAllNotifications: () => void;
   addNotification: (title: string, message: string, type: AppNotification['type'], linkTab?: string) => void;
-  
-  // Offline & Sync (RF-29, RF-30)
+
+  // Offline & Sync
   isOnline: boolean;
-  
+
   // Auth Modal State
   authModalOpen: boolean;
   setAuthModalOpen: (open: boolean) => void;
-  loginWithEmail: (email: string, pass: string) => Promise<boolean>;
-  registerWithEmail: (email: string, pass: string, name: string, role: UserRole) => Promise<boolean>;
-  logout: () => void;
+  loginWithEmail: (email: string, pass: string) => Promise<{ ok: boolean; error?: string }>;
+  loginWithGoogle: (role?: UserRole) => Promise<{ ok: boolean; error?: string }>;
+  registerWithEmail: (email: string, pass: string, name: string, role: UserRole) => Promise<{ ok: boolean; error?: string }>;
+  logout: () => Promise<void>;
 }
-
-const DEFAULT_ADOPTER: UserProfile = {
-  id: 'user-adopter-demo',
-  email: 'ana.adopta@gmail.com',
-  displayName: 'Ana Rodríguez',
-  role: 'adoptante',
-  photoURL: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80',
-  phone: '+54 9 11 4400-3322',
-  locationZone: 'Palermo, CABA',
-  isVerified: true
-};
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  // Online / Offline Status (RF-29)
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
 
   useEffect(() => {
@@ -127,99 +155,268 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // Current User with Persistence (RF-1, RF-2, RF-3, RF-4, RF-5)
-  const [currentUser, setCurrentUser] = useState<UserProfile>(() => {
-    try {
-      const saved = localStorage.getItem('patitas_user');
-      return saved ? JSON.parse(saved) : DEFAULT_ADOPTER;
-    } catch {
-      return DEFAULT_ADOPTER;
-    }
-  });
-
-  useEffect(() => {
-    localStorage.setItem('patitas_user', JSON.stringify(currentUser));
-  }, [currentUser]);
-
-  // Auth modal
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [authModalOpen, setAuthModalOpen] = useState(false);
 
-  // Pets state (RF-6 to RF-10, RF-25, RF-26)
-  const [pets, setPets] = useState<Pet[]>(() => {
-    try {
-      const saved = localStorage.getItem('patitas_pets');
-      return saved ? JSON.parse(saved) : INITIAL_PETS;
-    } catch {
-      return INITIAL_PETS;
-    }
-  });
+  const [shelters, setShelters] = useState<UserProfile[]>(() => readCachedArray<UserProfile>('patitas_shelters'));
+  const [pets, setPets] = useState<Pet[]>(() => readCachedArray<Pet>('patitas_pets'));
+  const [favorites, setFavorites] = useState<string[]>(() => readCachedArray<string>('patitas_favorites'));
+  const [applications, setApplications] = useState<AdoptionApplication[]>(() => readCachedArray<AdoptionApplication>('patitas_apps'));
+  const [lostPets, setLostPets] = useState<LostPetReport[]>(() => readCachedArray<LostPetReport>('patitas_lost_pets'));
+  const [channels, setChannels] = useState<ChatChannel[]>(() => readCachedArray<ChatChannel>('patitas_channels'));
+  const [messages, setMessages] = useState<ChatMessage[]>(() => readCachedArray<ChatMessage>('patitas_messages'));
+  const [currentChannelId, setCurrentChannelId] = useState<string | null>(null);
+  const [successStories, setSuccessStories] = useState<SuccessStory[]>(() => readCachedArray<SuccessStory>('patitas_stories'));
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
 
-  useEffect(() => {
-    localStorage.setItem('patitas_pets', JSON.stringify(pets));
-  }, [pets]);
-
-  // Favorites state (RF-24, RF-29)
-  const [favorites, setFavorites] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem('patitas_favorites');
-      return saved ? JSON.parse(saved) : ['pet-1', 'pet-2'];
-    } catch {
-      return ['pet-1', 'pet-2'];
-    }
-  });
-
-  useEffect(() => {
-    localStorage.setItem('patitas_favorites', JSON.stringify(favorites));
-  }, [favorites]);
-
-  // Geolocation (RF-13, RF-14, RF-23)
-  // Default to Buenos Aires center coordinates
   const [userLocation, setUserLocation] = useState<GeoLocation | null>(() => {
     try {
       const saved = localStorage.getItem('patitas_user_loc');
-      return saved ? JSON.parse(saved) : { lat: -34.5880, lng: -58.4300, city: 'Palermo, CABA' };
+      return saved ? JSON.parse(saved) : null;
     } catch {
-      return { lat: -34.5880, lng: -58.4300, city: 'Palermo, CABA' };
+      return null;
     }
   });
 
-  const requestGeolocation = () => {
-    if ('geolocation' in navigator) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const loc = {
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            accuracy: pos.coords.accuracy,
-            city: 'Ubicación actual detectada'
-          };
-          setUserLocation(loc);
-          localStorage.setItem('patitas_user_loc', JSON.stringify(loc));
-          addNotification(
-            'Geolocalización activa',
-            `Coordenadas obtenidas (${loc.lat.toFixed(4)}, ${loc.lng.toFixed(4)}). Ahora puedes ver distancias y alertas de 5 km.`,
-            'system'
-          );
-        },
-        (err) => {
-          console.warn('Geolocation denied or unavailable, using default center:', err);
-          // Fallback to Palermo coords
-          const loc = { lat: -34.5880, lng: -58.4300, city: 'Palermo, CABA' };
-          setUserLocation(loc);
-        },
-        { enableHighAccuracy: true, timeout: 8000 }
-      );
+  const addNotification = useCallback((
+    title: string,
+    message: string,
+    type: AppNotification['type'],
+    linkTab?: string
+  ) => {
+    const newNotif: AppNotification = {
+      id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      userId: currentUser?.id || 'guest',
+      title,
+      message,
+      type,
+      linkTab,
+      read: false,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    };
+    setNotifications(prev => [newNotif, ...prev]);
+  }, [currentUser?.id]);
+
+  // Listen to real Firebase Auth state
+  useEffect(() => {
+    if (!auth) {
+      setAuthLoading(false);
+      return;
     }
+
+    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+      if (!fbUser) {
+        setCurrentUser(null);
+        setAuthLoading(false);
+        return;
+      }
+
+      try {
+        if (db) {
+          const userSnap = await getDoc(doc(db, 'users', fbUser.uid));
+          if (userSnap.exists()) {
+            const data = userSnap.data() as UserProfile & { favorites?: string[] };
+            setCurrentUser(data);
+            if (Array.isArray(data.favorites)) {
+              setFavorites(data.favorites);
+              localStorage.setItem('patitas_favorites', JSON.stringify(data.favorites));
+            }
+          } else {
+            const fallbackProfile: UserProfile = {
+              id: fbUser.uid,
+              email: fbUser.email || '',
+              displayName: fbUser.displayName || (fbUser.email ? fbUser.email.split('@')[0] : 'Usuario'),
+              role: 'adoptante',
+              photoURL: fbUser.photoURL || undefined,
+              isVerified: true
+            };
+            await setDoc(doc(db, 'users', fbUser.uid), stripUndefined(fallbackProfile));
+            setCurrentUser(fallbackProfile);
+          }
+        }
+      } catch (err) {
+        console.warn('Error loading user profile from Firestore:', err);
+      } finally {
+        setAuthLoading(false);
+      }
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  // Live Firestore subscriptions for public & shared collections
+  useEffect(() => {
+    if (!db) return;
+
+    const unsubPets = onSnapshot(
+      collection(db, 'pets'),
+      (snap) => {
+        const list = snap.docs.map(d => ({ ...(d.data() as Pet), id: d.id }));
+        setPets(list);
+        localStorage.setItem('patitas_pets', JSON.stringify(list));
+      },
+      (err) => console.warn('Firestore pets listener notice:', err)
+    );
+
+    const unsubShelters = onSnapshot(
+      query(collection(db, 'users'), where('role', '==', 'refugio')),
+      (snap) => {
+        const list = snap.docs.map(d => ({ ...(d.data() as UserProfile), id: d.id }));
+        setShelters(list);
+        localStorage.setItem('patitas_shelters', JSON.stringify(list));
+      },
+      (err) => console.warn('Firestore shelters listener notice:', err)
+    );
+
+    const unsubLost = onSnapshot(
+      collection(db, 'lostPets'),
+      (snap) => {
+        const list = snap.docs
+          .map(d => ({ ...(d.data() as LostPetReport), id: d.id }))
+          .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        setLostPets(list);
+        localStorage.setItem('patitas_lost_pets', JSON.stringify(list));
+      },
+      (err) => console.warn('Firestore lostPets listener notice:', err)
+    );
+
+    const unsubStories = onSnapshot(
+      collection(db, 'successStories'),
+      (snap) => {
+        const list = snap.docs.map(d => ({ ...(d.data() as SuccessStory), id: d.id }));
+        setSuccessStories(list);
+        localStorage.setItem('patitas_stories', JSON.stringify(list));
+      },
+      (err) => console.warn('Firestore stories listener notice:', err)
+    );
+
+    return () => {
+      unsubPets();
+      unsubShelters();
+      unsubLost();
+      unsubStories();
+    };
+  }, []);
+
+  // Authenticated-scoped Firestore listeners (applications, channels, messages)
+  useEffect(() => {
+    if (!db || !currentUser) {
+      setApplications([]);
+      setChannels([]);
+      setMessages([]);
+      return;
+    }
+
+    const appsQuery = currentUser.role === 'refugio'
+      ? query(collection(db, 'applications'), where('shelterId', '==', currentUser.id))
+      : query(collection(db, 'applications'), where('adopterId', '==', currentUser.id));
+
+    const unsubApps = onSnapshot(
+      appsQuery,
+      (snap) => {
+        const list = snap.docs
+          .map(d => ({ ...(d.data() as AdoptionApplication), id: d.id }))
+          .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        setApplications(list);
+        localStorage.setItem('patitas_apps', JSON.stringify(list));
+      },
+      (err) => console.warn('Firestore applications listener notice:', err)
+    );
+
+    const channelsField = currentUser.role === 'refugio' ? 'shelterId' : 'adopterId';
+    const unsubChannels = onSnapshot(
+      query(collection(db, 'channels'), where(channelsField, '==', currentUser.id)),
+      (snap) => {
+        const list = snap.docs.map(d => ({ ...(d.data() as ChatChannel), id: d.id }));
+        setChannels(list);
+        localStorage.setItem('patitas_channels', JSON.stringify(list));
+        if (list.length > 0 && !currentChannelId) {
+          setCurrentChannelId(list[0].id);
+        }
+      },
+      (err) => console.warn('Firestore channels listener notice:', err)
+    );
+
+    const unsubMessages = onSnapshot(
+      collection(db, 'messages'),
+      (snap) => {
+        const list = snap.docs
+          .map(d => ({ ...(d.data() as ChatMessage), id: d.id }))
+          .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+        setMessages(list);
+        localStorage.setItem('patitas_messages', JSON.stringify(list));
+      },
+      (err) => console.warn('Firestore messages listener notice:', err)
+    );
+
+    return () => {
+      unsubApps();
+      unsubChannels();
+      unsubMessages();
+    };
+  }, [currentUser?.id, currentUser?.role]);
+
+  // Geolocation (strictly browser GPS, no hardcoded coordinates)
+  const requestGeolocation = () => {
+    if (!('geolocation' in navigator)) {
+      addNotification('Geolocalización no soportada', 'Tu navegador no permite obtener la ubicación GPS.', 'system');
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const loc: GeoLocation = {
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy: pos.coords.accuracy,
+          city: 'Ubicación GPS activa'
+        };
+        setUserLocation(loc);
+        localStorage.setItem('patitas_user_loc', JSON.stringify(loc));
+        addNotification(
+          'Geolocalización activa',
+          `Coordenadas obtenidas (${loc.lat.toFixed(4)}, ${loc.lng.toFixed(4)}). Distancias y alertas de 5 km habilitadas.`,
+          'system'
+        );
+      },
+      (err) => {
+        console.warn('Geolocation denied or unavailable:', err);
+        addNotification(
+          'Ubicación GPS no autorizada',
+          'Activa los permisos de ubicación en tu navegador para calcular distancias hacia los refugios.',
+          'system'
+        );
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
   };
 
   useEffect(() => {
-    requestGeolocation();
+    if ('geolocation' in navigator && !userLocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const loc: GeoLocation = {
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracy: pos.coords.accuracy,
+            city: 'Ubicación GPS activa'
+          };
+          setUserLocation(loc);
+          localStorage.setItem('patitas_user_loc', JSON.stringify(loc));
+        },
+        () => {
+          // Wait for explicit user action if permission isn't already granted
+        },
+        { enableHighAccuracy: true, timeout: 5000 }
+      );
+    }
   }, []);
 
   const calculateDistance = (lat: number, lng: number): number | null => {
-    if (!userLocation) return null;
+    if (!userLocation || (!lat && !lng)) return null;
     const toRad = (x: number) => (x * Math.PI) / 180;
-    const R = 6371; // Earth radius in KM
+    const R = 6371;
     const dLat = toRad(lat - userLocation.lat);
     const dLng = toRad(lng - userLocation.lng);
     const a =
@@ -232,127 +429,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return Math.round(R * c * 10) / 10;
   };
 
-  // Applications (RF-16, RF-17, RF-18)
-  const [applications, setApplications] = useState<AdoptionApplication[]>(() => {
-    try {
-      const saved = localStorage.getItem('patitas_apps');
-      return saved ? JSON.parse(saved) : INITIAL_APPLICATIONS;
-    } catch {
-      return INITIAL_APPLICATIONS;
+  const updateUserProfile = async (updates: Partial<UserProfile>) => {
+    if (!currentUser) {
+      setAuthModalOpen(true);
+      return;
     }
-  });
-
-  useEffect(() => {
-    localStorage.setItem('patitas_apps', JSON.stringify(applications));
-  }, [applications]);
-
-  // Shelter Questions (RF-15)
-  const [shelterQuestions, setShelterQuestions] = useState<AdoptionQuestion[]>(() => {
-    return INITIAL_SHELTERS[0].shelterData?.customQuestions || [];
-  });
-
-  const updateShelterQuestions = (questions: AdoptionQuestion[]) => {
-    setShelterQuestions(questions);
-    if (currentUser.role === 'refugio') {
-      setCurrentUser(prev => ({
-        ...prev,
-        shelterData: prev.shelterData ? {
-          ...prev.shelterData,
-          customQuestions: questions
-        } : undefined
-      }));
+    const updated = stripUndefined({ ...currentUser, ...updates });
+    setCurrentUser(updated);
+    if (db) {
+      await setDoc(doc(db, 'users', currentUser.id), updated, { merge: true });
     }
   };
 
-  // Lost Pets (RF-22, RF-23)
-  const [lostPets, setLostPets] = useState<LostPetReport[]>(() => {
-    try {
-      const saved = localStorage.getItem('patitas_lost_pets');
-      return saved ? JSON.parse(saved) : INITIAL_LOST_PETS;
-    } catch {
-      return INITIAL_LOST_PETS;
-    }
-  });
+  const shelterQuestions: AdoptionQuestion[] = currentUser?.shelterData?.customQuestions || [];
 
-  useEffect(() => {
-    localStorage.setItem('patitas_lost_pets', JSON.stringify(lostPets));
-  }, [lostPets]);
-
-  // Chat (RF-20, RF-21)
-  const [channels, setChannels] = useState<ChatChannel[]>(() => {
-    try {
-      const saved = localStorage.getItem('patitas_channels');
-      return saved ? JSON.parse(saved) : INITIAL_CHANNELS;
-    } catch {
-      return INITIAL_CHANNELS;
-    }
-  });
-
-  const [messages, setMessages] = useState<ChatMessage[]>(() => {
-    try {
-      const saved = localStorage.getItem('patitas_messages');
-      return saved ? JSON.parse(saved) : INITIAL_MESSAGES;
-    } catch {
-      return INITIAL_MESSAGES;
-    }
-  });
-
-  const [currentChannelId, setCurrentChannelId] = useState<string | null>(
-    INITIAL_CHANNELS[0]?.id || null
-  );
-
-  useEffect(() => {
-    localStorage.setItem('patitas_channels', JSON.stringify(channels));
-  }, [channels]);
-
-  useEffect(() => {
-    localStorage.setItem('patitas_messages', JSON.stringify(messages));
-  }, [messages]);
-
-  // Success Stories (RF-28)
-  const [successStories, setSuccessStories] = useState<SuccessStory[]>(() => {
-    try {
-      const saved = localStorage.getItem('patitas_stories');
-      return saved ? JSON.parse(saved) : INITIAL_SUCCESS_STORIES;
-    } catch {
-      return INITIAL_SUCCESS_STORIES;
-    }
-  });
-
-  useEffect(() => {
-    localStorage.setItem('patitas_stories', JSON.stringify(successStories));
-  }, [successStories]);
-
-  // Notifications (RF-19, RF-23)
-  const [notifications, setNotifications] = useState<AppNotification[]>([
-    {
-      id: 'notif-welcome',
-      userId: 'user-adopter-demo',
-      title: '¡Bienvenido a Patitas a Casa!',
-      message: 'Explora animales en adopción, postúlate con un clic o reporta mascotas perdidas.',
-      type: 'system',
-      read: false,
-      timestamp: 'Hoy, hace instantes'
-    }
-  ]);
-
-  const addNotification = (
-    title: string, 
-    message: string, 
-    type: AppNotification['type'], 
-    linkTab?: string
-  ) => {
-    const newNotif: AppNotification = {
-      id: `notif-${Date.now()}-${Math.random()}`,
-      userId: currentUser.id,
-      title,
-      message,
-      type,
-      linkTab,
-      read: false,
-      timestamp: 'Ahora'
+  const updateShelterQuestions = async (questions: AdoptionQuestion[]) => {
+    if (!currentUser || currentUser.role !== 'refugio') return;
+    const updatedShelterData = {
+      ...(currentUser.shelterData || {
+        name: currentUser.displayName,
+        description: '',
+        address: currentUser.locationZone || '',
+        phone: currentUser.phone || '',
+        lat: userLocation?.lat || 0,
+        lng: userLocation?.lng || 0,
+        customQuestions: []
+      }),
+      customQuestions: questions
     };
-    setNotifications(prev => [newNotif, ...prev]);
+    await updateUserProfile({ shelterData: updatedShelterData });
   };
 
   const markNotificationAsRead = (id: string) => {
@@ -365,215 +470,257 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const unreadNotificationCount = notifications.filter(n => !n.read).length;
 
-  // Toggle Favorite (RF-24)
-  const toggleFavorite = (petId: string) => {
-    setFavorites(prev => {
-      const exists = prev.includes(petId);
-      const next = exists ? prev.filter(id => id !== petId) : [...prev, petId];
-      if (!exists) {
-        addNotification('Guardado en Favoritos', 'La mascota ha sido guardada en tu lista accesible sin conexión.', 'system', 'favoritos');
+  const toggleFavorite = async (petId: string) => {
+    const exists = favorites.includes(petId);
+    const next = exists ? favorites.filter(id => id !== petId) : [...favorites, petId];
+    setFavorites(next);
+    localStorage.setItem('patitas_favorites', JSON.stringify(next));
+
+    if (!exists) {
+      addNotification('Guardado en Favoritos', 'La mascota se guardó en tu lista local accesible sin conexión.', 'system', 'favoritos');
+    }
+
+    if (db && currentUser) {
+      try {
+        await updateDoc(doc(db, 'users', currentUser.id), { favorites: next });
+      } catch (err) {
+        console.warn('Could not sync favorites to Firestore:', err);
       }
-      return next;
-    });
+    }
   };
 
   const isFavorite = (petId: string) => favorites.includes(petId);
 
-  // Pets Management
-  const addPet = (newPetData: Omit<Pet, 'id' | 'reportsCount' | 'viewsCount' | 'createdAt' | 'updatedAt'>) => {
-    // RF-5: Only verified shelter role can publish
-    if (currentUser.role !== 'refugio' || !currentUser.isVerified) {
-      alert('Solo las organizaciones con rol verificado de refugio pueden publicar animales en adopción.');
+  const addPet = async (newPetData: Omit<Pet, 'id' | 'reportsCount' | 'viewsCount' | 'createdAt' | 'updatedAt'>) => {
+    if (!currentUser || currentUser.role !== 'refugio' || !currentUser.isVerified) {
+      addNotification('Acceso restringido', 'Solo cuentas verificadas de refugio pueden publicar animales.', 'system');
+      if (!currentUser) setAuthModalOpen(true);
       return;
     }
 
-    const newPet: Pet = {
+    const id = `pet-${Date.now()}`;
+    const now = new Date().toISOString();
+    const newPet: Pet = stripUndefined({
       ...newPetData,
-      id: `pet-${Date.now()}`,
+      id,
       reportsCount: 0,
-      viewsCount: 1,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
+      viewsCount: 0,
+      createdAt: now,
+      updatedAt: now
+    });
 
     setPets(prev => [newPet, ...prev]);
-    addNotification('Mascota publicada', `${newPet.name} ya está disponible en el catálogo de adopciones.`, 'system', 'feed');
+    if (db) {
+      await setDoc(doc(db, 'pets', id), newPet);
+    }
+    addNotification('Mascota publicada', `${newPet.name} ya está disponible en el catálogo.`, 'system', 'feed');
   };
 
-  const updatePet = (id: string, updates: Partial<Pet>) => {
-    setPets(prev => prev.map(pet => {
-      if (pet.id === id) {
-        return { ...pet, ...updates, updatedAt: new Date().toISOString() };
-      }
-      return pet;
-    }));
+  const updatePet = async (id: string, updates: Partial<Pet>) => {
+    const now = new Date().toISOString();
+    const cleanUpdates = stripUndefined({ ...updates, updatedAt: now });
+    setPets(prev => prev.map(pet => (pet.id === id ? { ...pet, ...cleanUpdates } : pet)));
+    if (db) {
+      await updateDoc(doc(db, 'pets', id), cleanUpdates);
+    }
   };
 
-  const deletePet = (id: string) => {
+  const deletePet = async (id: string) => {
     setPets(prev => prev.filter(p => p.id !== id));
+    if (db) {
+      await deleteDoc(doc(db, 'pets', id));
+    }
   };
 
-  const updatePetStatus = (id: string, status: Pet['status']) => {
-    setPets(prev => prev.map(p => {
-      if (p.id === id) {
-        return { ...p, status, updatedAt: new Date().toISOString() };
-      }
-      return p;
-    }));
+  const updatePetStatus = async (id: string, status: Pet['status']) => {
+    await updatePet(id, { status });
   };
 
-  const incrementPetView = (id: string) => {
-    setPets(prev => prev.map(p => {
-      if (p.id === id) {
-        return { ...p, viewsCount: p.viewsCount + 1 };
+  const incrementPetView = async (id: string) => {
+    const target = pets.find(p => p.id === id);
+    if (!target) return;
+    const nextViews = (target.viewsCount || 0) + 1;
+    setPets(prev => prev.map(p => (p.id === id ? { ...p, viewsCount: nextViews } : p)));
+    if (db) {
+      try {
+        await updateDoc(doc(db, 'pets', id), { viewsCount: nextViews });
+      } catch {
+        // Ignore view increment error for unauthenticated visitors if rules restrict writes
       }
-      return p;
-    }));
+    }
   };
 
-  // RF-25 & RF-26: Denuncia de publicaciones y Moderación automatizada (oculta si > 5)
-  const reportPet = (id: string, reason: string): { success: boolean; message: string; autoHidden: boolean } => {
-    let autoHidden = false;
-    let newCount = 0;
+  const reportPet = async (id: string, reason: string): Promise<{ success: boolean; message: string; autoHidden: boolean }> => {
+    const target = pets.find(p => p.id === id);
+    const newCount = (target?.reportsCount || 0) + 1;
+    const autoHidden = newCount >= 5;
 
-    setPets(prev => prev.map(p => {
-      if (p.id === id) {
-        newCount = p.reportsCount + 1;
-        if (newCount >= 5) {
-          autoHidden = true;
-        }
-        return { ...p, reportsCount: newCount };
+    setPets(prev => prev.map(p => (p.id === id ? { ...p, reportsCount: newCount } : p)));
+    if (db) {
+      try {
+        await updateDoc(doc(db, 'pets', id), { reportsCount: newCount });
+      } catch (err) {
+        console.warn('Error updating report count in Firestore:', err);
       }
-      return p;
-    }));
+    }
 
     if (autoHidden) {
       addNotification(
         'Publicación ocultada preventivamente',
-        `Una publicación ha alcanzado 5 denuncias y ha sido retirada temporalmente por moderación automática.`,
+        'Una publicación alcanzó 5 denuncias y ha sido retirada por moderación automática.',
         'system'
       );
       return {
         success: true,
-        message: 'Denuncia registrada. La publicación alcanzó 5 reportes y ha sido ocultada preventivamente por el sistema.',
+        message: 'Denuncia registrada. La publicación alcanzó 5 reportes y fue ocultada preventivamente.',
         autoHidden: true
       };
     }
 
     return {
       success: true,
-      message: `Denuncia enviada correctamente (${reason}). El equipo revisará el caso.`,
+      message: `Denuncia registrada (${reason}). El equipo revisará el caso.`,
       autoHidden: false
     };
   };
 
-  // Applications (RF-16, RF-17, RF-18, RF-19)
-  const submitApplication = (appData: Omit<AdoptionApplication, 'id' | 'createdAt' | 'updatedAt' | 'status'>) => {
-    const newApp: AdoptionApplication = {
+  const submitApplication = async (appData: Omit<AdoptionApplication, 'id' | 'createdAt' | 'updatedAt' | 'status'>) => {
+    if (!currentUser) {
+      setAuthModalOpen(true);
+      return;
+    }
+
+    const id = `app-${Date.now()}`;
+    const now = new Date().toISOString();
+    const newApp: AdoptionApplication = stripUndefined({
       ...appData,
-      id: `app-${Date.now()}`,
+      id,
       status: 'en_revision',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
+      createdAt: now,
+      updatedAt: now
+    });
 
     setApplications(prev => [newApp, ...prev]);
+    if (db) {
+      await setDoc(doc(db, 'applications', id), newApp);
+    }
 
-    // Push notification to user (RF-19)
     addNotification(
       '¡Postulación enviada con éxito!',
-      `Tu solicitud para adoptar a ${appData.petName} fue remitida al refugio. Recibirás avisos cuando cambie su estado.`,
+      `Tu solicitud para adoptar a ${appData.petName} fue remitida al refugio.`,
       'application_status',
       'postulaciones'
     );
   };
 
-  const updateApplicationStatus = (id: string, status: 'en_revision' | 'aceptada' | 'rechazada', notes?: string) => {
-    setApplications(prev => prev.map(app => {
-      if (app.id === id) {
-        return {
-          ...app,
-          status,
-          resolutionNotes: notes || app.resolutionNotes,
-          updatedAt: new Date().toISOString()
-        };
-      }
-      return app;
-    }));
+  const updateApplicationStatus = async (id: string, status: 'en_revision' | 'aceptada' | 'rechazada', notes?: string) => {
+    const now = new Date().toISOString();
+    const updates = stripUndefined({
+      status,
+      resolutionNotes: notes,
+      updatedAt: now
+    });
 
-    // Trigger instant push alert (RF-19)
+    setApplications(prev => prev.map(app => (app.id === id ? { ...app, ...updates } : app)));
+    if (db) {
+      await updateDoc(doc(db, 'applications', id), updates);
+    }
+
     const targetApp = applications.find(a => a.id === id);
     if (targetApp) {
-      const statusLabel = status === 'aceptada' ? 'Aceptada 🎉' : status === 'rechazada' ? 'No seleccionada' : 'En revisión';
+      const statusLabel = status === 'aceptada' ? 'Aceptada' : status === 'rechazada' ? 'No seleccionada' : 'En revisión';
       addNotification(
-        `Actualización de tu postulación por ${targetApp.petName}`,
-        `El refugio ha cambiado el estado a: "${statusLabel}". ${notes ? `Mensaje del refugio: "${notes}"` : ''}`,
+        `Actualización de postulación por ${targetApp.petName}`,
+        `Estado actualizado a: "${statusLabel}".`,
         'application_status',
         'postulaciones'
       );
     }
   };
 
-  // Lost Pets & Geofencing (RF-22, RF-23)
-  const reportLostPet = (data: Omit<LostPetReport, 'id' | 'createdAt' | 'resolved'>) => {
-    const newReport: LostPetReport = {
+  const reportLostPet = async (data: Omit<LostPetReport, 'id' | 'createdAt' | 'resolved'>) => {
+    if (!currentUser) {
+      setAuthModalOpen(true);
+      return;
+    }
+
+    const id = `lost-${Date.now()}`;
+    const newReport: LostPetReport = stripUndefined({
       ...data,
-      id: `lost-${Date.now()}`,
+      id,
       resolved: false,
       createdAt: new Date().toISOString()
-    };
+    });
 
     setLostPets(prev => [newReport, ...prev]);
+    if (db) {
+      await setDoc(doc(db, 'lostPets', id), newReport);
+    }
 
-    // RF-23: Geofencing alert for users within 5km radius
     const dist = calculateDistance(data.lastSeenLocation.lat, data.lastSeenLocation.lng);
     const isNearby = dist !== null && dist <= 5;
 
     addNotification(
-      '🚨 ALERTA SOS: Mascota Perdida Publicada',
-      isNearby 
-        ? `¡Atención! Se busca a ${data.petName} a solo ${dist} km de tu ubicación. Ayúdanos a encontrarlo/a.`
-        : `Se ha emitido alerta comunitaria para encontrar a ${data.petName} (${data.lastSeenLocation.address}).`,
+      'Alerta SOS: Mascota Perdida Publicada',
+      isNearby
+        ? `Se busca a ${data.petName} a ${dist} km de tu ubicación.`
+        : `Se publicó alerta comunitaria para encontrar a ${data.petName} (${data.lastSeenLocation.address}).`,
       'lost_pet_geofence',
       'perdidos'
     );
   };
 
-  const resolveLostPet = (id: string) => {
-    setLostPets(prev => prev.map(item => item.id === id ? { ...item, resolved: true } : item));
-    addNotification('Mascota reencontrada', '¡Gran noticia! La mascota fue reunida con su familia.', 'system', 'perdidos');
+  const resolveLostPet = async (id: string) => {
+    setLostPets(prev => prev.map(item => (item.id === id ? { ...item, resolved: true } : item)));
+    if (db) {
+      await updateDoc(doc(db, 'lostPets', id), { resolved: true });
+    }
+    addNotification('Mascota reencontrada', 'La mascota fue marcada como reunida con su familia.', 'system', 'perdidos');
   };
 
-  // Chat (RF-20, RF-21)
-  const sendMessage = (channelId: string, text: string, imageURL?: string) => {
-    const newMsg: ChatMessage = {
-      id: `msg-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+  const sendMessage = async (channelId: string, text: string, imageURL?: string) => {
+    if (!currentUser) {
+      setAuthModalOpen(true);
+      return;
+    }
+
+    const msgId = `msg-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+    const now = new Date().toISOString();
+    const newMsg: ChatMessage = stripUndefined({
+      id: msgId,
       channelId,
       senderId: currentUser.id,
       senderName: currentUser.displayName,
       senderRole: currentUser.role,
       text,
       imageURL,
-      timestamp: new Date().toISOString(),
+      timestamp: now,
       read: false
-    };
+    });
+
+    const lastMessagePreview = text || (imageURL ? '[Fotografía enviada]' : '');
+    const timeLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
     setMessages(prev => [...prev, newMsg]);
+    setChannels(prev => prev.map(ch => (
+      ch.id === channelId ? { ...ch, lastMessage: lastMessagePreview, lastMessageTime: timeLabel } : ch
+    )));
 
-    // Update channel last message
-    setChannels(prev => prev.map(ch => {
-      if (ch.id === channelId) {
-        return {
-          ...ch,
-          lastMessage: text || (imageURL ? '📷 [Fotografía enviada]' : ''),
-          lastMessageTime: 'Ahora'
-        };
-      }
-      return ch;
-    }));
+    if (db) {
+      await setDoc(doc(db, 'messages', msgId), newMsg);
+      await updateDoc(doc(db, 'channels', channelId), {
+        lastMessage: lastMessagePreview,
+        lastMessageTime: timeLabel
+      });
+    }
   };
 
-  const startChatWithShelter = (pet: Pet): string => {
+  const startChatWithShelter = async (pet: Pet): Promise<string | null> => {
+    if (!currentUser) {
+      setAuthModalOpen(true);
+      return null;
+    }
+
     const existing = channels.find(ch => ch.petId === pet.id && ch.adopterId === currentUser.id);
     if (existing) {
       setCurrentChannelId(existing.id);
@@ -581,6 +728,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     const newChannelId = `chat-${pet.id}-${currentUser.id}`;
+    const timeLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const introText = `Hola ${pet.shelterName}, me gustaría consultar sobre el proceso de adopción de ${pet.name}.`;
+
     const newChannel: ChatChannel = {
       id: newChannelId,
       petId: pet.id,
@@ -590,171 +740,200 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       adopterName: currentUser.displayName,
       shelterId: pet.shelterId,
       shelterName: pet.shelterName,
-      lastMessage: `Hola, me comunico por la adopción de ${pet.name}.`,
-      lastMessageTime: 'Ahora',
+      lastMessage: introText,
+      lastMessageTime: timeLabel,
       unreadCount: 0
     };
 
-    setChannels(prev => [newChannel, ...prev]);
-
-    // First intro message
+    const msgId = `msg-${Date.now()}`;
     const introMsg: ChatMessage = {
-      id: `msg-${Date.now()}`,
+      id: msgId,
       channelId: newChannelId,
       senderId: currentUser.id,
       senderName: currentUser.displayName,
       senderRole: currentUser.role,
-      text: `¡Hola ${pet.shelterName}! Me gustaría consultar sobre el proceso de adopción de ${pet.name}.`,
+      text: introText,
       timestamp: new Date().toISOString(),
       read: true
     };
+
+    setChannels(prev => [newChannel, ...prev]);
     setMessages(prev => [...prev, introMsg]);
     setCurrentChannelId(newChannelId);
+
+    if (db) {
+      await setDoc(doc(db, 'channels', newChannelId), stripUndefined(newChannel));
+      await setDoc(doc(db, 'messages', msgId), stripUndefined(introMsg));
+    }
+
     return newChannelId;
   };
 
-  // Success Stories (RF-28)
-  const addSuccessStory = (story: Omit<SuccessStory, 'id' | 'likes' | 'date' | 'likedBy'>) => {
-    const newStory: SuccessStory = {
+  const addSuccessStory = async (story: Omit<SuccessStory, 'id' | 'likes' | 'date' | 'likedBy'>) => {
+    if (!currentUser) {
+      setAuthModalOpen(true);
+      return;
+    }
+
+    const id = `story-${Date.now()}`;
+    const newStory: SuccessStory = stripUndefined({
       ...story,
-      id: `story-${Date.now()}`,
+      id,
       likes: 1,
       likedBy: [currentUser.id],
-      date: 'Hoy'
-    };
+      date: new Date().toLocaleDateString('es-AR', { day: 'numeric', month: 'long', year: 'numeric' })
+    });
+
     setSuccessStories(prev => [newStory, ...prev]);
-    addNotification('Historia publicada', `¡Gracias por compartir la historia de ${story.petName}!`, 'system', 'historias');
+    if (db) {
+      await setDoc(doc(db, 'successStories', id), newStory);
+    }
+    addNotification('Historia publicada', `Gracias por compartir la historia de ${story.petName}.`, 'system', 'historias');
   };
 
-  const toggleLikeStory = (id: string) => {
-    setSuccessStories(prev => prev.map(story => {
-      if (story.id === id) {
-        const liked = story.likedBy?.includes(currentUser.id);
-        const newLikedBy = liked 
-          ? (story.likedBy || []).filter(u => u !== currentUser.id)
-          : [...(story.likedBy || []), currentUser.id];
-        return {
-          ...story,
-          likedBy: newLikedBy,
-          likes: newLikedBy.length
-        };
-      }
-      return story;
-    }));
-  };
+  const toggleLikeStory = async (id: string) => {
+    if (!currentUser) {
+      setAuthModalOpen(true);
+      return;
+    }
 
-  // Quick switch role / user
-  const switchRole = (newRole: UserRole) => {
-    if (newRole === 'refugio') {
-      setCurrentUser(INITIAL_SHELTERS[0]);
-      addNotification('Rol cambiado', 'Ahora operas como "Refugio Huellitas de Esperanza" (Verificado).', 'system');
-    } else {
-      setCurrentUser(DEFAULT_ADOPTER);
-      addNotification('Rol cambiado', 'Ahora operas como "Ana Rodríguez" (Adoptante).', 'system');
+    const target = successStories.find(s => s.id === id);
+    if (!target) return;
+
+    const liked = target.likedBy?.includes(currentUser.id);
+    const newLikedBy = liked
+      ? (target.likedBy || []).filter(u => u !== currentUser.id)
+      : [...(target.likedBy || []), currentUser.id];
+
+    setSuccessStories(prev => prev.map(story => (
+      story.id === id ? { ...story, likedBy: newLikedBy, likes: newLikedBy.length } : story
+    )));
+
+    if (db) {
+      await updateDoc(doc(db, 'successStories', id), {
+        likedBy: newLikedBy,
+        likes: newLikedBy.length
+      });
     }
   };
 
-  const switchPredefinedUser = (type: 'adopter' | 'shelter1' | 'shelter2') => {
-    if (type === 'adopter') {
-      setCurrentUser(DEFAULT_ADOPTER);
-    } else if (type === 'shelter1') {
-      setCurrentUser(INITIAL_SHELTERS[0]);
-    } else if (type === 'shelter2') {
-      setCurrentUser(INITIAL_SHELTERS[1]);
+  // Real Firebase Authentication methods (no hardcoded demo accounts or fallbacks)
+  const loginWithEmail = async (email: string, pass: string): Promise<{ ok: boolean; error?: string }> => {
+    if (!auth) {
+      return { ok: false, error: 'Servicio de autenticación no inicializado.' };
     }
-  };
-
-  // Firebase Auth helpers
-  const loginWithEmail = async (email: string, pass: string): Promise<boolean> => {
     try {
-      if (auth) {
-        try {
-          const userCred = await signInWithEmailAndPassword(auth, email, pass);
-          if (userCred.user) {
-            // Check if matches a known shelter
-            const matchedShelter = INITIAL_SHELTERS.find(s => s.email.toLowerCase() === email.toLowerCase());
-            if (matchedShelter) {
-              setCurrentUser(matchedShelter);
-            } else {
-              setCurrentUser({
-                id: userCred.user.uid,
-                email: userCred.user.email || email,
-                displayName: userCred.user.displayName || email.split('@')[0],
-                role: 'adoptante',
-                photoURL: userCred.user.photoURL || undefined,
-                isVerified: false
-              });
-            }
-            addNotification('Sesión iniciada', `Bienvenido/a ${email}`, 'system');
-            return true;
-          }
-        } catch (fbErr: any) {
-          console.warn('Firebase online auth failed, fallback to local session auth:', fbErr);
-        }
-      }
-
-      // Local mock fallback for smooth testing
-      const matchedShelter = INITIAL_SHELTERS.find(s => s.email.toLowerCase() === email.toLowerCase());
-      if (matchedShelter) {
-        setCurrentUser(matchedShelter);
-      } else {
-        setCurrentUser({
-          id: `user-${Date.now()}`,
-          email,
-          displayName: email.split('@')[0],
-          role: 'adoptante',
-          isVerified: false
-        });
-      }
+      await signInWithEmailAndPassword(auth, email, pass);
       addNotification('Sesión iniciada', `Bienvenido/a ${email}`, 'system');
-      return true;
-    } catch {
-      return false;
+      return { ok: true };
+    } catch (err: any) {
+      const code = err?.code || '';
+      if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+        return { ok: false, error: 'Correo electrónico o contraseña incorrectos.' };
+      }
+      if (code === 'auth/too-many-requests') {
+        return { ok: false, error: 'Demasiados intentos fallidos. Intenta más tarde.' };
+      }
+      return { ok: false, error: err?.message || 'Error al iniciar sesión con Firebase.' };
     }
   };
 
-  const registerWithEmail = async (email: string, pass: string, name: string, role: UserRole): Promise<boolean> => {
+  const loginWithGoogle = async (preferredRole: UserRole = 'adoptante'): Promise<{ ok: boolean; error?: string }> => {
+    if (!auth) {
+      return { ok: false, error: 'Servicio de autenticación no inicializado.' };
+    }
     try {
-      if (auth) {
-        try {
-          await createUserWithEmailAndPassword(auth, email, pass);
-        } catch (fbErr) {
-          console.warn('Firebase registration notice:', fbErr);
+      const result = await signInWithPopup(auth, googleProvider);
+      const fbUser = result.user;
+      if (db) {
+        const userRef = doc(db, 'users', fbUser.uid);
+        const snap = await getDoc(userRef);
+        if (!snap.exists()) {
+          const newProfile: UserProfile = stripUndefined({
+            id: fbUser.uid,
+            email: fbUser.email || '',
+            displayName: fbUser.displayName || 'Usuario',
+            role: preferredRole,
+            photoURL: fbUser.photoURL || undefined,
+            isVerified: true,
+            shelterData: preferredRole === 'refugio' ? {
+              name: fbUser.displayName || 'Refugio',
+              description: '',
+              address: '',
+              phone: '',
+              lat: userLocation?.lat || 0,
+              lng: userLocation?.lng || 0,
+              customQuestions: []
+            } : undefined
+          });
+          await setDoc(userRef, newProfile);
+          setCurrentUser(newProfile);
         }
       }
+      addNotification('Sesión iniciada con Google', `Bienvenido/a ${fbUser.displayName || fbUser.email}`, 'system');
+      return { ok: true };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'No se pudo completar el inicio de sesión con Google.' };
+    }
+  };
 
-      const newUser: UserProfile = {
-        id: `user-${Date.now()}`,
+  const registerWithEmail = async (
+    email: string,
+    pass: string,
+    name: string,
+    role: UserRole
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!auth) {
+      return { ok: false, error: 'Servicio de autenticación no inicializado.' };
+    }
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, email, pass);
+      await updateProfile(cred.user, { displayName: name });
+
+      const newUser: UserProfile = stripUndefined({
+        id: cred.user.uid,
         email,
         displayName: name,
         role,
-        isVerified: role === 'refugio', // Auto-verify new demo shelter or prompt
+        isVerified: true,
         shelterData: role === 'refugio' ? {
           name,
-          description: 'Organización dedicada al cuidado de animales.',
-          address: 'Av. Libertador 1200, CABA',
-          phone: '+54 9 11 0000-0000',
-          lat: -34.5800,
-          lng: -58.4200,
-          customQuestions: INITIAL_SHELTERS[0].shelterData?.customQuestions || []
+          description: '',
+          address: '',
+          phone: '',
+          lat: userLocation?.lat || 0,
+          lng: userLocation?.lng || 0,
+          customQuestions: []
         } : undefined
-      };
+      });
 
+      if (db) {
+        await setDoc(doc(db, 'users', cred.user.uid), newUser);
+      }
       setCurrentUser(newUser);
-      addNotification('Cuenta creada', `Bienvenido/a a la comunidad Patitas a Casa, ${name}.`, 'system');
-      return true;
-    } catch {
-      return false;
+      addNotification('Cuenta creada', `Bienvenido/a a Patitas a Casa, ${name}.`, 'system');
+      return { ok: true };
+    } catch (err: any) {
+      const code = err?.code || '';
+      if (code === 'auth/email-already-in-use') {
+        return { ok: false, error: 'Ya existe una cuenta registrada con este correo electrónico.' };
+      }
+      if (code === 'auth/weak-password') {
+        return { ok: false, error: 'La contraseña debe tener al menos 6 caracteres.' };
+      }
+      return { ok: false, error: err?.message || 'Error al registrar la cuenta.' };
     }
   };
 
-  const logout = () => {
+  const logout = async () => {
     if (auth) {
       try {
-        fbSignOut(auth);
-      } catch {}
+        await fbSignOut(auth);
+      } catch (err) {
+        console.warn('Error signing out:', err);
+      }
     }
-    setCurrentUser(DEFAULT_ADOPTER);
+    setCurrentUser(null);
     addNotification('Sesión cerrada', 'Has cerrado sesión correctamente.', 'system');
   };
 
@@ -762,9 +941,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     <AppContext.Provider
       value={{
         currentUser,
-        setCurrentUser,
-        switchRole,
-        switchPredefinedUser,
+        authLoading,
+        updateUserProfile,
+        shelters,
         pets,
         addPet,
         updatePet,
@@ -804,6 +983,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         authModalOpen,
         setAuthModalOpen,
         loginWithEmail,
+        loginWithGoogle,
         registerWithEmail,
         logout
       }}

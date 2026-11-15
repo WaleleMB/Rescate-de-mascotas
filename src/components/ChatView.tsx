@@ -9,9 +9,9 @@ import {
   X, 
   CheckCheck, 
   MessageSquare,
-  Sparkles
+  Lock,
+  PawPrint
 } from 'lucide-react';
-import { ChatChannel, ChatMessage } from '../types';
 
 export const ChatView: React.FC = () => {
   const { 
@@ -20,19 +20,19 @@ export const ChatView: React.FC = () => {
     messages, 
     currentChannelId, 
     setCurrentChannelId, 
-    sendMessage 
+    sendMessage,
+    setAuthModalOpen
   } = useApp();
 
   const [inputText, setInputText] = useState('');
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Filter channels where user participates (either as adopter or shelter)
-  const myChannels = channels.filter(ch => 
-    ch.adopterId === currentUser.id || 
-    ch.shelterId === currentUser.id ||
-    currentUser.role === 'refugio' // Shelters can view incoming chats
-  );
+  // Filter strictly to channels where the logged-in user is a participant
+  const myChannels = currentUser
+    ? channels.filter(ch => ch.adopterId === currentUser.id || ch.shelterId === currentUser.id)
+    : [];
 
   const activeChannel = myChannels.find(ch => ch.id === currentChannelId) || myChannels[0];
 
@@ -68,6 +68,28 @@ export const ChatView: React.FC = () => {
     setSelectedImage(null);
   };
 
+  if (!currentUser) {
+    return (
+      <div className="bg-white rounded-3xl p-12 text-center border border-stone-200 shadow-xs space-y-4 max-w-xl mx-auto">
+        <div className="w-16 h-16 rounded-full bg-amber-50 text-[#C85A32] flex items-center justify-center mx-auto border border-amber-200">
+          <Lock className="w-7 h-7" />
+        </div>
+        <h2 className="font-serif text-2xl font-bold text-stone-900">
+          Inicia sesión para chatear con refugios
+        </h2>
+        <p className="text-xs text-stone-600 leading-relaxed">
+          Conéctate directamente con los rescatistas para coordinar visitas y enviar fotos de tu hogar en tiempo real.
+        </p>
+        <button
+          onClick={() => setAuthModalOpen(true)}
+          className="py-2.5 px-6 rounded-xl bg-[#C85A32] hover:bg-[#B34E27] text-white text-xs font-semibold shadow-xs cursor-pointer"
+        >
+          Iniciar Sesión
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="bg-white rounded-3xl border border-stone-200 shadow-md overflow-hidden grid grid-cols-1 md:grid-cols-12 h-[680px]">
       {/* Channels Sidebar */}
@@ -76,7 +98,7 @@ export const ChatView: React.FC = () => {
           <div className="flex items-center gap-2">
             <MessageSquare className="w-5 h-5 text-amber-600" />
             <h3 className="font-display text-lg font-bold text-stone-900">
-              Mensajes & Fotos (RF-20)
+              Mensajes & Fotos
             </h3>
           </div>
           <p className="text-[11px] text-stone-500 mt-0.5">
@@ -100,11 +122,17 @@ export const ChatView: React.FC = () => {
                     isSelected ? 'bg-amber-100/60 border-l-4 border-amber-600' : 'hover:bg-stone-100/70'
                   }`}
                 >
-                  <img
-                    src={channel.petPhoto}
-                    alt={channel.petName}
-                    className="w-11 h-11 rounded-xl object-cover border border-stone-200 shrink-0"
-                  />
+                  {channel.petPhoto ? (
+                    <img
+                      src={channel.petPhoto}
+                      alt={channel.petName}
+                      className="w-11 h-11 rounded-xl object-cover border border-stone-200 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-11 h-11 rounded-xl bg-stone-100 border border-stone-200 flex items-center justify-center shrink-0">
+                      <PawPrint className="w-5 h-5 text-stone-400" />
+                    </div>
+                  )}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-xs text-stone-900 truncate">
@@ -133,18 +161,24 @@ export const ChatView: React.FC = () => {
             {/* Chat Header */}
             <div className="p-3.5 px-5 bg-white border-b border-stone-200 flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <img
-                  src={activeChannel.petPhoto}
-                  alt={activeChannel.petName}
-                  className="w-10 h-10 rounded-xl object-cover border border-stone-200"
-                />
+                {activeChannel.petPhoto ? (
+                  <img
+                    src={activeChannel.petPhoto}
+                    alt={activeChannel.petName}
+                    className="w-10 h-10 rounded-xl object-cover border border-stone-200"
+                  />
+                ) : (
+                  <div className="w-10 h-10 rounded-xl bg-stone-100 border border-stone-200 flex items-center justify-center">
+                    <PawPrint className="w-5 h-5 text-stone-400" />
+                  </div>
+                )}
                 <div>
                   <div className="flex items-center gap-1.5">
                     <h4 className="font-bold text-sm text-stone-900">
                       Adopción de {activeChannel.petName}
                     </h4>
                     <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      Verificado (RF-4)
+                      Verificado
                     </span>
                   </div>
                   <p className="text-[11px] text-stone-500">
@@ -182,14 +216,13 @@ export const ChatView: React.FC = () => {
                           : 'bg-white text-stone-800 border border-stone-200/90 rounded-tl-xs'
                       }`}
                     >
-                      {/* RF-21: Image payload in chat */}
                       {msg.imageURL && (
                         <div className="rounded-xl overflow-hidden max-w-sm border border-black/10">
                           <img
                             src={msg.imageURL}
                             alt="Foto adjunta en chat"
                             className="w-full max-h-56 object-cover cursor-pointer hover:opacity-95 transition-opacity"
-                            onClick={() => window.open(msg.imageURL, '_blank')}
+                            onClick={() => setLightboxImage(msg.imageURL || null)}
                           />
                         </div>
                       )}
@@ -215,7 +248,7 @@ export const ChatView: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <img src={selectedImage} alt="" className="w-12 h-12 rounded-lg object-cover border border-amber-300" />
                   <div>
-                    <span className="text-xs font-semibold text-amber-900 block">Fotografía lista para enviar (RF-21)</span>
+                    <span className="text-xs font-semibold text-amber-900 block">Fotografía lista para enviar</span>
                     <span className="text-[10px] text-amber-700">Verificación de condiciones de patio / hogar</span>
                   </div>
                 </div>
@@ -231,9 +264,9 @@ export const ChatView: React.FC = () => {
 
             {/* Input Bar */}
             <form onSubmit={handleSend} className="p-3 bg-white border-t border-stone-200 flex items-center gap-2">
-              {/* RF-21: Camera / Gallery Upload Button */}
+              {/* Camera / Gallery Upload Button */}
               <label 
-                title="Adjuntar foto del hogar o animal (RF-21)"
+                title="Adjuntar foto del hogar o animal"
                 className="p-2.5 rounded-xl border border-stone-200 hover:bg-stone-50 text-stone-600 hover:text-amber-600 cursor-pointer transition-colors"
               >
                 <Camera className="w-5 h-5" />
@@ -270,6 +303,23 @@ export const ChatView: React.FC = () => {
           </div>
         )}
       </div>
+
+      {lightboxImage && (
+        <div
+          className="fixed inset-0 z-50 bg-stone-900/80 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setLightboxImage(null)}
+        >
+          <div className="relative max-w-2xl w-full" onClick={(e) => e.stopPropagation()}>
+            <button
+              onClick={() => setLightboxImage(null)}
+              className="absolute -top-10 right-0 p-2 text-white hover:text-stone-300"
+            >
+              <X className="w-6 h-6" />
+            </button>
+            <img src={lightboxImage} alt="Vista ampliada" className="w-full max-h-[80vh] object-contain rounded-2xl shadow-2xl" />
+          </div>
+        </div>
+      )}
     </div>
   );
 };

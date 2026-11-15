@@ -16,9 +16,9 @@ export const ReportModal: React.FC<ReportModalProps> = ({ pet, onClose }) => {
 
   if (!pet) return null;
 
-  const handleReport = (e: React.FormEvent) => {
+  const handleReport = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = reportPet(pet.id, `${reason} - ${comments}`);
+    const res = await reportPet(pet.id, `${reason} - ${comments}`);
     setResult(res);
   };
 
@@ -43,7 +43,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({ pet, onClose }) => {
               {result.autoHidden ? <ShieldAlert className="w-8 h-8" /> : <CheckCircle2 className="w-8 h-8" />}
             </div>
             <h3 className="font-display text-xl font-bold text-stone-900">
-              {result.autoHidden ? 'Publicación Ocultada (RF-26)' : 'Denuncia Recibida (RF-25)'}
+              {result.autoHidden ? 'Publicación Ocultada' : 'Denuncia Recibida'}
             </h3>
             <p className="mt-2 text-stone-600 text-xs leading-relaxed">
               {result.message}
@@ -77,7 +77,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({ pet, onClose }) => {
             <div className="mt-3 p-3 bg-rose-50/70 border border-rose-100 rounded-xl text-xs text-rose-800 flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
               <span>
-                <strong>Moderación automatizada (RF-26):</strong> Toda publicación que acumule 5 o más denuncias será ocultada preventivamente del catálogo para proteger el bienestar animal y a la comunidad.
+                <strong>Moderación automatizada:</strong> Toda publicación que acumule 5 o más denuncias será ocultada preventivamente del catálogo para proteger el bienestar animal y a la comunidad.
               </span>
             </div>
 
@@ -125,7 +125,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({ pet, onClose }) => {
                   type="submit"
                   className="flex-1 py-2.5 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-xs"
                 >
-                  Confirmar Denuncia (RF-25)
+                  Confirmar Denuncia
                 </button>
               </div>
             </form>

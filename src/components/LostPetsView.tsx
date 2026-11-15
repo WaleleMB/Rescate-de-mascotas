@@ -12,9 +12,9 @@ import {
   Share2, 
   Radio, 
   ShieldAlert,
-  Compass
+  Compass,
+  PawPrint
 } from 'lucide-react';
-import { LostPetReport } from '../types';
 
 export const LostPetsView: React.FC = () => {
   const { 
@@ -22,27 +22,29 @@ export const LostPetsView: React.FC = () => {
     reportLostPet, 
     resolveLostPet, 
     currentUser, 
-    userLocation, 
-    calculateDistance 
+    userLocation,
+    requestGeolocation,
+    calculateDistance,
+    setAuthModalOpen
   } = useApp();
 
   const [modalOpen, setModalOpen] = useState(false);
 
-  // Form State
+  // Form State (zero hardcoded data)
   const [petName, setPetName] = useState('');
   const [species, setSpecies] = useState<'perro' | 'gato' | 'otro'>('perro');
   const [breed, setBreed] = useState('');
   const [description, setDescription] = useState('');
   const [distinctiveMarks, setDistinctiveMarks] = useState('');
-  const [address, setAddress] = useState(userLocation?.city || 'Palermo, CABA');
-  const [lat, setLat] = useState(userLocation?.lat || -34.5880);
-  const [lng, setLng] = useState(userLocation?.lng || -58.4300);
-  const [lastSeenDate, setLastSeenDate] = useState('Hoy, hace 2 horas');
-  const [contactPhone, setContactPhone] = useState(currentUser.phone || '+54 9 11 ');
+  const [address, setAddress] = useState(userLocation?.city || '');
+  const [lat, setLat] = useState<number>(userLocation?.lat ?? 0);
+  const [lng, setLng] = useState<number>(userLocation?.lng ?? 0);
+  const [lastSeenDate, setLastSeenDate] = useState('');
+  const [contactPhone, setContactPhone] = useState(currentUser?.phone || '');
   const [reward, setReward] = useState('');
-  const [photoURL, setPhotoURL] = useState('https://images.unsplash.com/photo-1543466835-00a7907e9de1?auto=format&fit=crop&w=600&q=80');
+  const [photoURL, setPhotoURL] = useState('');
 
-  // Find if there are any urgent lost pets within 5km radius (RF-23)
+  // Find if there are any urgent lost pets within 5km radius
   const nearbyAlerts = lostPets.filter(p => {
     if (p.resolved) return false;
     const dist = calculateDistance(p.lastSeenLocation.lat, p.lastSeenLocation.lng);
@@ -61,10 +63,36 @@ export const LostPetsView: React.FC = () => {
     reader.readAsDataURL(file);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleOpenReportModal = () => {
+    if (!currentUser) {
+      setAuthModalOpen(true);
+      return;
+    }
+    setContactPhone(prev => prev || currentUser.phone || '');
+    if (userLocation) {
+      setLat(userLocation.lat);
+      setLng(userLocation.lng);
+    }
+    setModalOpen(true);
+  };
 
-    reportLostPet({
+  const handleApplyGps = () => {
+    if (userLocation) {
+      setLat(userLocation.lat);
+      setLng(userLocation.lng);
+    } else {
+      requestGeolocation();
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUser) {
+      setAuthModalOpen(true);
+      return;
+    }
+
+    await reportLostPet({
       petName,
       species,
       breed: breed || 'Mestizo',
@@ -72,8 +100,8 @@ export const LostPetsView: React.FC = () => {
       distinctiveMarks,
       lastSeenLocation: {
         address,
-        lat: Number(lat),
-        lng: Number(lng)
+        lat: Number(lat) || userLocation?.lat || 0,
+        lng: Number(lng) || userLocation?.lng || 0
       },
       lastSeenDate,
       contactPhone,
@@ -84,20 +112,25 @@ export const LostPetsView: React.FC = () => {
     });
 
     setModalOpen(false);
-    // Reset fields
     setPetName('');
+    setBreed('');
     setDescription('');
     setDistinctiveMarks('');
+    setLastSeenDate('');
+    setReward('');
+    setPhotoURL('');
   };
 
   return (
     <div className="space-y-6">
       {/* Top Banner & Header */}
-      <div className="bg-gradient-to-r from-rose-900 via-rose-800 to-amber-900 rounded-3xl p-6 text-white shadow-lg relative overflow-hidden">
+      <div className="bg-[#1d3d2a] rounded-3xl p-7 text-white shadow-sm relative overflow-hidden border border-[#162f20]">
+        <div className="absolute -right-16 -top-16 w-80 h-80 rounded-full bg-[#b83824] opacity-15 blur-3xl pointer-events-none" />
+
         <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
           <div>
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 backdrop-blur-md text-xs font-bold uppercase tracking-wider mb-2">
-              <Radio className="w-3.5 h-3.5 text-rose-300 animate-pulse" /> Red Comunitaria SOS (RF-22)
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-[#e59b7d] backdrop-blur-md text-xs font-bold uppercase tracking-wider mb-2">
+              <Radio className="w-3.5 h-3.5 text-rose-400 animate-pulse" /> Red Comunitaria SOS
             </div>
             <h2 className="font-display text-2xl md:text-3xl font-bold">
               Mascotas Perdidas & Geofencing 5 km
@@ -108,27 +141,27 @@ export const LostPetsView: React.FC = () => {
           </div>
 
           <button
-            onClick={() => setModalOpen(true)}
-            className="px-5 py-3 rounded-2xl bg-white text-rose-900 hover:bg-rose-50 font-bold text-xs md:text-sm flex items-center gap-2 shadow-md transition-all active:scale-95 shrink-0"
+            onClick={handleOpenReportModal}
+            className="px-5 py-3 rounded-2xl bg-[#c85a32] text-white hover:bg-[#b04d28] font-bold text-xs md:text-sm flex items-center gap-2 shadow-xs transition-all active:scale-95 shrink-0"
           >
-            <Plus className="w-4 h-4 text-rose-600" />
-            <span>Reportar Mascota Perdida (RF-22)</span>
+            <Plus className="w-4 h-4 text-white" />
+            <span>Reportar Mascota Perdida</span>
           </button>
         </div>
       </div>
 
-      {/* RF-23: Geofencing Active Emergency Banner */}
+      {/* Geofencing Active Emergency Banner */}
       {nearbyAlerts.length > 0 && (
-        <div className="p-4 bg-rose-50 border-2 border-rose-300 rounded-3xl shadow-sm flex items-start gap-3">
-          <ShieldAlert className="w-6 h-6 text-rose-600 shrink-0 mt-0.5" />
+        <div className="p-4 bg-[#fdf2ee] border border-[#f0c8ba] rounded-3xl shadow-xs flex items-start gap-3">
+          <ShieldAlert className="w-6 h-6 text-[#b83824] shrink-0 mt-0.5" />
           <div className="flex-1">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-rose-900 flex items-center gap-2">
-              <span>Alerta de Geofencing Activa (RF-23):</span>
-              <span className="bg-rose-600 text-white px-2 py-0.2 rounded-full text-[10px]">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-[#732215] flex items-center gap-2">
+              <span>Alerta de Búsqueda Activa:</span>
+              <span className="bg-[#b83824] text-white px-2 py-0.2 rounded-full text-[10px]">
                 {nearbyAlerts.length} cerca de ti
               </span>
             </h4>
-            <p className="text-xs text-rose-800 mt-1">
+            <p className="text-xs text-[#8c3629] mt-1">
               Hay {nearbyAlerts.length} mascota(s) reportada(s) como extraviada(s) dentro del radio de 5 km de tus coordenadas detectadas. Por favor revisa si las has visto por tu zona.
             </p>
           </div>
@@ -136,6 +169,17 @@ export const LostPetsView: React.FC = () => {
       )}
 
       {/* Grid of Lost Pet Cards */}
+      {lostPets.length === 0 ? (
+        <div className="bg-white rounded-3xl p-12 text-center border border-stone-200 space-y-3">
+          <PawPrint className="w-10 h-10 text-stone-300 mx-auto" />
+          <h3 className="font-display text-xl font-bold text-stone-900">
+            No hay reportes activos de mascotas perdidas
+          </h3>
+          <p className="text-xs text-stone-500 max-w-md mx-auto">
+            Si viste un animal desorientado o perdiste a tu compañero, publica una alerta comunitaria para activar el aviso de 5 km.
+          </p>
+        </div>
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {lostPets.map(report => {
           const dist = calculateDistance(report.lastSeenLocation.lat, report.lastSeenLocation.lng);
@@ -155,11 +199,17 @@ export const LostPetsView: React.FC = () => {
               <div>
                 {/* Photo & Geofence Tag */}
                 <div className="relative aspect-4/3 bg-stone-100 overflow-hidden">
-                  <img
-                    src={report.photoURL}
-                    alt={report.petName}
-                    className="w-full h-full object-cover"
-                  />
+                  {report.photoURL ? (
+                    <img
+                      src={report.photoURL}
+                      alt={report.petName}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center bg-stone-100 text-stone-300">
+                      <PawPrint className="w-12 h-12" />
+                    </div>
+                  )}
                   <div className="absolute top-3 left-3 flex flex-col gap-1 items-start">
                     {report.resolved ? (
                       <span className="px-2.5 py-1 bg-emerald-600 text-white font-bold text-xs rounded-lg shadow-xs flex items-center gap-1">
@@ -233,7 +283,7 @@ export const LostPetsView: React.FC = () => {
                     <span>Llamar: {report.contactPhone}</span>
                   </a>
 
-                  {!report.resolved && (
+                  {!report.resolved && currentUser && (
                     <button
                       onClick={() => resolveLostPet(report.id)}
                       title="Marcar como reencontrado"
@@ -248,6 +298,7 @@ export const LostPetsView: React.FC = () => {
           );
         })}
       </div>
+      )}
 
       {/* REPORT LOST PET MODAL (RF-22) */}
       {modalOpen && (
@@ -266,10 +317,10 @@ export const LostPetsView: React.FC = () => {
               </div>
               <div>
                 <h3 className="font-display text-xl font-bold text-stone-900">
-                  Reportar Mascota Perdida (RF-22)
+                  Reportar Mascota Perdida
                 </h3>
                 <p className="text-xs text-stone-500">
-                  Emitirá alerta comunitaria con radio de geofencing de 5 km (RF-23)
+                  Emitirá alerta comunitaria con radio de cercanía de 5 km
                 </p>
               </div>
             </div>
@@ -326,11 +377,20 @@ export const LostPetsView: React.FC = () => {
               </div>
 
               <div>
-                <label className="font-semibold text-stone-700 block mb-1">Última ubicación vista (Dirección / Cruce de calles)</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-semibold text-stone-700">Última ubicación vista (Dirección / Cruce de calles)</label>
+                  <button
+                    type="button"
+                    onClick={handleApplyGps}
+                    className="text-[11px] font-semibold text-[#C85A32] hover:underline"
+                  >
+                    {lat || lng ? `GPS listo (${lat.toFixed(3)}, ${lng.toFixed(3)})` : 'Capturar GPS actual'}
+                  </button>
+                </div>
                 <input
                   type="text"
                   required
-                  placeholder="Ej. Plaza Armenia, Palermo, CABA"
+                  placeholder="Ej. Av. Rivadavia y Callao"
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
                   className="w-full p-2.5 rounded-xl border border-stone-300"
@@ -388,7 +448,13 @@ export const LostPetsView: React.FC = () => {
               <div className="p-3 bg-stone-50 rounded-2xl border border-stone-200">
                 <span className="font-semibold text-stone-700 block mb-2">Foto del animal perdido:</span>
                 <div className="flex items-center gap-3">
-                  <img src={photoURL} alt="" className="w-14 h-14 rounded-xl object-cover border border-stone-300" />
+                  {photoURL ? (
+                    <img src={photoURL} alt="" className="w-14 h-14 rounded-xl object-cover border border-stone-300" />
+                  ) : (
+                    <div className="w-14 h-14 rounded-xl bg-stone-200/70 border border-stone-300 flex items-center justify-center text-stone-400">
+                      <Camera className="w-5 h-5" />
+                    </div>
+                  )}
                   <label className="py-2 px-3 bg-stone-800 hover:bg-stone-900 text-white rounded-xl text-xs font-semibold cursor-pointer">
                     <span>Subir de galería / cámara</span>
                     <input type="file" accept="image/*" onChange={handleFileUpload} className="hidden" />
@@ -408,7 +474,7 @@ export const LostPetsView: React.FC = () => {
                   type="submit"
                   className="py-2.5 px-5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold shadow-xs"
                 >
-                  Publicar Alerta Comunitaria (RF-22)
+                  Publicar Alerta Comunitaria
                 </button>
               </div>
             </form>

@@ -34,7 +34,7 @@ export const NotificationsDropdown: React.FC<NotificationsDropdownProps> = ({ is
         <div className="flex items-center gap-2">
           <Bell className="w-4 h-4 text-amber-600" />
           <h4 className="font-bold text-xs text-stone-900 uppercase tracking-wider">
-            Notificaciones Push (RF-19, RF-23)
+            Notificaciones Push
           </h4>
         </div>
         <div className="flex items-center gap-2">
