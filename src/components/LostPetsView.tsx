@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { geocodeAddress } from '../lib/geocode';
 import { 
   AlertCircle, 
   MapPin, 
@@ -111,10 +112,9 @@ export const LostPetsView: React.FC = () => {
     setGeocoding(true);
     setGeoHint(null);
     try {
-      const res = await fetch(`/api/geocode?q=${encodeURIComponent(address.trim())}`);
-      const data = await res.json();
-      const first = data?.results?.[0];
-      if (!res.ok || !first) {
+      const results = await geocodeAddress(address.trim());
+      const first = results[0];
+      if (!first) {
         setGeoHint('No encontramos esa dirección. Agregá ciudad o provincia.');
         return;
       }
@@ -140,14 +140,11 @@ export const LostPetsView: React.FC = () => {
 
     if (finalLat === 0 && finalLng === 0 && address.trim()) {
       try {
-        const res = await fetch(`/api/geocode?q=${encodeURIComponent(address.trim())}`);
-        if (res.ok) {
-          const data = await res.json();
-          const first = data?.results?.[0];
-          if (first) {
-            finalLat = first.lat;
-            finalLng = first.lng;
-          }
+        const results = await geocodeAddress(address.trim());
+        const first = results[0];
+        if (first) {
+          finalLat = first.lat;
+          finalLng = first.lng;
         }
       } catch {
         // Proceed even if offline

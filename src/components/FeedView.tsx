@@ -2,6 +2,9 @@ import React, { useState, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { PetCard } from './PetCard';
 import { Pet } from '../types';
+import heroRescuedPetsImg from '../assets/images/hero_rescued_pets_1793501746053.jpg';
+import adoptionHappyFamilyImg from '../assets/images/adoption_happy_family_1793501746410.jpg';
+import shelterVolunteerCareImg from '../assets/images/shelter_volunteer_care_1793501748965.jpg';
 import {
   Search,
   RotateCcw,
@@ -226,7 +229,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
           <div className="lg:col-span-5 relative">
             <div className="relative aspect-4/3 rounded-3xl overflow-hidden border border-stone-200/90 shadow-md">
               <img
-                src="/src/assets/images/hero_rescued_pets_1793501746053.jpg"
+                src={heroRescuedPetsImg}
                 alt="Perro y gato rescatados descansando juntos en el refugio"
                 className="w-full h-full object-cover"
               />
@@ -709,7 +712,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
           <div className="lg:col-span-5 relative">
             <div className="relative aspect-16/9 rounded-2xl overflow-hidden border border-stone-200 shadow-xs">
               <img
-                src={featuredStory?.afterPhotoURL || '/src/assets/images/adoption_happy_family_1793501746410.jpg'}
+                src={featuredStory?.afterPhotoURL || adoptionHappyFamilyImg}
                 alt={featuredStory ? `Historia de ${featuredStory.petName}` : 'Familia junto a su mascota adoptada'}
                 className="w-full h-full object-cover"
               />
@@ -791,7 +794,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
           <div className="lg:col-span-5 relative">
             <div className="aspect-4/3 rounded-2xl overflow-hidden border border-white/20 shadow-md">
               <img
-                src="/src/assets/images/shelter_volunteer_care_1793501748965.jpg"
+                src={shelterVolunteerCareImg}
                 alt="Voluntaria abrazando a cachorro rescatado en el refugio"
                 className="w-full h-full object-cover"
               />

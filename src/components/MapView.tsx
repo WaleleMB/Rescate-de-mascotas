@@ -3,6 +3,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useApp } from '../context/AppContext';
 import { Pet, LostPetReport } from '../types';
+import { geocodeAddress, reverseGeocodeCoords } from '../lib/geocode';
 import { Navigation, Compass, Search, MapPin, Loader2, AlertCircle } from 'lucide-react';
 
 interface MapViewProps {
@@ -119,26 +120,43 @@ export const MapView: React.FC<MapViewProps> = ({ onSelectPet, onSelectLostPet }
       scrollWheelZoom: true
     }).setView(initialCoords, initialZoom);
 
-    let switchedToFallback = false;
+    let fallbackStep = 0;
     let tileErrors = 0;
 
-    const primaryLayer = L.tileLayer('/api/tiles/{z}/{x}/{y}', {
-      attribution:
-        'Tiles &copy; Esri &mdash; OpenStreetMap contributors',
-      maxZoom: 19
-    }).addTo(map);
+    const primaryLayer = L.tileLayer(
+      'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+      {
+        attribution:
+          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+        subdomains: 'abcd',
+        maxZoom: 19
+      }
+    ).addTo(map);
 
     primaryLayer.on('tileerror', () => {
       tileErrors += 1;
-      if (!switchedToFallback && tileErrors >= 3) {
-        switchedToFallback = true;
+      if (fallbackStep === 0 && tileErrors >= 3) {
+        fallbackStep = 1;
+        tileErrors = 0;
         map.removeLayer(primaryLayer);
-        L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-          attribution:
-            '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-          subdomains: 'abcd',
-          maxZoom: 19
-        }).addTo(map);
+        const esriLayer = L.tileLayer(
+          'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+          {
+            attribution: 'Tiles &copy; Esri &mdash; OpenStreetMap contributors',
+            maxZoom: 19
+          }
+        ).addTo(map);
+        esriLayer.on('tileerror', () => {
+          tileErrors += 1;
+          if (fallbackStep === 1 && tileErrors >= 3) {
+            fallbackStep = 2;
+            map.removeLayer(esriLayer);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+              attribution: '&copy; OpenStreetMap contributors',
+              maxZoom: 19
+            }).addTo(map);
+          }
+        });
       }
     });
 
@@ -152,17 +170,7 @@ export const MapView: React.FC<MapViewProps> = ({ onSelectPet, onSelectLostPet }
       setPickLocationMode(false);
       setSearchError(null);
 
-      let city = `Ubicación (${lat.toFixed(3)}, ${lng.toFixed(3)})`;
-      try {
-        const res = await fetch(`/api/reverse-geocode?lat=${lat}&lng=${lng}`);
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.city) city = data.city;
-        }
-      } catch {
-        // Fallback to coordinate label
-      }
-
+      const city = await reverseGeocodeCoords(lat, lng);
       setManualLocation({ lat, lng, city });
       map.setView([lat, lng], Math.max(map.getZoom(), 14), { animate: true });
     });
@@ -361,13 +369,8 @@ export const MapView: React.FC<MapViewProps> = ({ onSelectPet, onSelectLostPet }
     setSearchError(null);
 
     try {
-      const res = await fetch(`/api/geocode?q=${encodeURIComponent(query)}`);
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.error || 'No se pudo buscar esa dirección.');
-      }
-
-      const first = data?.results?.[0];
+      const results = await geocodeAddress(query);
+      const first = results[0];
       if (!first || !Number.isFinite(first.lat) || !Number.isFinite(first.lng)) {
         setSearchError('No encontramos esa zona. Probá agregando ciudad o país.');
         return;

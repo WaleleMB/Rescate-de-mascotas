@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { geocodeAddress } from '../lib/geocode';
 import { X, Camera, MapPin, Search, Loader2 } from 'lucide-react';
 
 interface ProfileModalProps {
@@ -77,10 +78,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ onClose }) => {
     setGeocoding(true);
     setGeoFeedback(null);
     try {
-      const res = await fetch(`/api/geocode?q=${encodeURIComponent(address.trim())}`);
-      const data = await res.json();
-      const first = data?.results?.[0];
-      if (!res.ok || !first) {
+      const results = await geocodeAddress(address.trim());
+      const first = results[0];
+      if (!first) {
         setGeoFeedback('No encontramos esa dirección. Agregá ciudad o provincia.');
         return;
       }
