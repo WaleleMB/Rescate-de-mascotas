@@ -92,7 +92,10 @@ interface AppContextType {
 
   // Geolocation & Distance
   userLocation: GeoLocation | null;
+  geoStatus: 'idle' | 'loading' | 'active' | 'denied' | 'unsupported';
+  geoError: string | null;
   requestGeolocation: () => void;
+  setManualLocation: (loc: GeoLocation) => void;
   calculateDistance: (lat: number, lng: number) => number | null;
 
   // Adoption Applications
@@ -180,6 +183,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return null;
     }
   });
+  const [geoStatus, setGeoStatus] = useState<'idle' | 'loading' | 'active' | 'denied' | 'unsupported'>(() =>
+    userLocation ? 'active' : 'idle'
+  );
+  const [geoError, setGeoError] = useState<string | null>(null);
 
   const addNotification = useCallback((
     title: string,
@@ -359,12 +366,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [currentUser?.id, currentUser?.role]);
 
-  // Geolocation (strictly browser GPS, no hardcoded coordinates)
+  const setManualLocation = useCallback((loc: GeoLocation) => {
+    setUserLocation(loc);
+    setGeoStatus('active');
+    setGeoError(null);
+    localStorage.setItem('patitas_user_loc', JSON.stringify(loc));
+  }, []);
+
+  // Geolocation (browser GPS with clear feedback and manual fallback support)
   const requestGeolocation = () => {
     if (!('geolocation' in navigator)) {
+      setGeoStatus('unsupported');
+      setGeoError('Tu navegador no soporta GPS automático. Podés buscar tu ciudad o hacer clic en el mapa.');
       addNotification('Geolocalización no soportada', 'Tu navegador no permite obtener la ubicación GPS.', 'system');
       return;
     }
+
+    setGeoStatus('loading');
+    setGeoError(null);
 
     navigator.geolocation.getCurrentPosition(
       (pos) => {
@@ -375,6 +394,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           city: 'Ubicación GPS activa'
         };
         setUserLocation(loc);
+        setGeoStatus('active');
+        setGeoError(null);
         localStorage.setItem('patitas_user_loc', JSON.stringify(loc));
         addNotification(
           'Geolocalización activa',
@@ -384,9 +405,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       },
       (err) => {
         console.warn('Geolocation denied or unavailable:', err);
+        setGeoStatus('denied');
+        const message =
+          err.code === 1
+            ? 'Permiso de GPS denegado o bloqueado. Buscá tu barrio/ciudad en el mapa o hacé clic para fijar tu ubicación.'
+            : 'No pudimos obtener tu señal GPS. Buscá tu ciudad en el buscador del mapa.';
+        setGeoError(message);
         addNotification(
-          'Ubicación GPS no autorizada',
-          'Activa los permisos de ubicación en tu navegador para calcular distancias hacia los refugios.',
+          'Ubicación GPS no disponible',
+          message,
           'system'
         );
       },
@@ -981,7 +1008,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         toggleFavorite,
         isFavorite,
         userLocation,
+        geoStatus,
+        geoError,
         requestGeolocation,
+        setManualLocation,
         calculateDistance,
         applications,
         submitApplication,

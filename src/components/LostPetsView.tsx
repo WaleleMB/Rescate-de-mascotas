@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { 
   AlertCircle, 
@@ -13,7 +13,9 @@ import {
   Radio, 
   ShieldAlert,
   Compass,
-  PawPrint
+  PawPrint,
+  Search,
+  Loader2
 } from 'lucide-react';
 
 export const LostPetsView: React.FC = () => {
@@ -43,6 +45,18 @@ export const LostPetsView: React.FC = () => {
   const [contactPhone, setContactPhone] = useState(currentUser?.phone || '');
   const [reward, setReward] = useState('');
   const [photoURL, setPhotoURL] = useState('');
+  const [geocoding, setGeocoding] = useState(false);
+  const [geoHint, setGeoHint] = useState<string | null>(null);
+  const [awaitingGps, setAwaitingGps] = useState(false);
+
+  useEffect(() => {
+    if (awaitingGps && userLocation) {
+      setLat(userLocation.lat);
+      setLng(userLocation.lng);
+      setAwaitingGps(false);
+      setGeoHint('GPS capturado.');
+    }
+  }, [awaitingGps, userLocation]);
 
   // Find if there are any urgent lost pets within 5km radius
   const nearbyAlerts = lostPets.filter(p => {
@@ -73,15 +87,44 @@ export const LostPetsView: React.FC = () => {
       setLat(userLocation.lat);
       setLng(userLocation.lng);
     }
+    setGeoHint(null);
     setModalOpen(true);
   };
 
   const handleApplyGps = () => {
+    setGeoHint(null);
     if (userLocation) {
       setLat(userLocation.lat);
       setLng(userLocation.lng);
+      setGeoHint('Coordenadas GPS aplicadas.');
     } else {
+      setAwaitingGps(true);
       requestGeolocation();
+    }
+  };
+
+  const handleGeocodeAddress = async () => {
+    if (!address.trim()) {
+      setGeoHint('Ingresá una dirección o esquina primero.');
+      return;
+    }
+    setGeocoding(true);
+    setGeoHint(null);
+    try {
+      const res = await fetch(`/api/geocode?q=${encodeURIComponent(address.trim())}`);
+      const data = await res.json();
+      const first = data?.results?.[0];
+      if (!res.ok || !first) {
+        setGeoHint('No encontramos esa dirección. Agregá ciudad o provincia.');
+        return;
+      }
+      setLat(first.lat);
+      setLng(first.lng);
+      setGeoHint(`Ubicado en el mapa (${first.lat.toFixed(3)}, ${first.lng.toFixed(3)}).`);
+    } catch {
+      setGeoHint('No pudimos geocodificar la dirección.');
+    } finally {
+      setGeocoding(false);
     }
   };
 
@@ -92,6 +135,25 @@ export const LostPetsView: React.FC = () => {
       return;
     }
 
+    let finalLat = Number(lat) || userLocation?.lat || 0;
+    let finalLng = Number(lng) || userLocation?.lng || 0;
+
+    if (finalLat === 0 && finalLng === 0 && address.trim()) {
+      try {
+        const res = await fetch(`/api/geocode?q=${encodeURIComponent(address.trim())}`);
+        if (res.ok) {
+          const data = await res.json();
+          const first = data?.results?.[0];
+          if (first) {
+            finalLat = first.lat;
+            finalLng = first.lng;
+          }
+        }
+      } catch {
+        // Proceed even if offline
+      }
+    }
+
     await reportLostPet({
       petName,
       species,
@@ -100,8 +162,8 @@ export const LostPetsView: React.FC = () => {
       distinctiveMarks,
       lastSeenLocation: {
         address,
-        lat: Number(lat) || userLocation?.lat || 0,
-        lng: Number(lng) || userLocation?.lng || 0
+        lat: finalLat,
+        lng: finalLng
       },
       lastSeenDate,
       contactPhone,
@@ -377,24 +439,38 @@ export const LostPetsView: React.FC = () => {
               </div>
 
               <div>
-                <div className="flex items-center justify-between mb-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                   <label className="font-semibold text-stone-700">Última ubicación vista (Dirección / Cruce de calles)</label>
-                  <button
-                    type="button"
-                    onClick={handleApplyGps}
-                    className="text-[11px] font-semibold text-[#C85A32] hover:underline"
-                  >
-                    {lat || lng ? `GPS listo (${lat.toFixed(3)}, ${lng.toFixed(3)})` : 'Capturar GPS actual'}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleGeocodeAddress}
+                      disabled={geocoding}
+                      className="text-[11px] font-semibold text-[#1d3d2a] hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      {geocoding ? <Loader2 className="w-3 h-3 animate-spin" /> : <Search className="w-3 h-3" />}
+                      <span>Ubicar dirección</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleApplyGps}
+                      className="text-[11px] font-semibold text-[#C85A32] hover:underline cursor-pointer"
+                    >
+                      {lat || lng ? `GPS listo (${lat.toFixed(3)}, ${lng.toFixed(3)})` : 'Capturar GPS actual'}
+                    </button>
+                  </div>
                 </div>
                 <input
                   type="text"
                   required
-                  placeholder="Ej. Av. Rivadavia y Callao"
+                  placeholder="Ej. Av. Rivadavia y Callao, Buenos Aires"
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
                   className="w-full p-2.5 rounded-xl border border-stone-300"
                 />
+                {geoHint && (
+                  <p className="text-[11px] text-[#C85A32] font-medium mt-1">{geoHint}</p>
+                )}
               </div>
 
               <div>

@@ -219,8 +219,8 @@ export const ShelterDashboard: React.FC = () => {
       shelterName: currentUser.shelterData?.name || currentUser.displayName,
       location: {
         address: currentUser.shelterData?.address || currentUser.locationZone || '',
-        lat: currentUser.shelterData?.lat ?? userLocation?.lat ?? 0,
-        lng: currentUser.shelterData?.lng ?? userLocation?.lng ?? 0
+        lat: Number(currentUser.shelterData?.lat) || userLocation?.lat || 0,
+        lng: Number(currentUser.shelterData?.lng) || userLocation?.lng || 0
       },
       description
     });

@@ -274,6 +274,183 @@ ${JSON.stringify(application.answers, null, 2)}`;
     }
   });
 
+  // 5. Geocodificación gratuita vía OpenStreetMap Nominatim (sin clave requerida)
+  app.get('/api/geocode', async (req, res) => {
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      if (!q) {
+        res.status(400).json({ error: 'Debes ingresar una dirección o ciudad para buscar.' });
+        return;
+      }
+
+      const url = `https://nominatim.openstreetmap.org/search?format=json&limit=5&addressdetails=1&q=${encodeURIComponent(q)}`;
+      let results: Array<{ displayName: string; lat: number; lng: number }> = [];
+
+      try {
+        const response = await fetch(url, {
+          headers: {
+            'User-Agent': 'PatitasACasa/1.0 (https://patitasacasa.app)',
+            'Accept-Language': 'es'
+          },
+          signal: AbortSignal.timeout(5000)
+        });
+
+        if (response.ok) {
+          const data = (await response.json()) as Array<{
+            display_name: string;
+            lat: string;
+            lon: string;
+          }>;
+          if (Array.isArray(data)) {
+            results = data.map((item) => ({
+              displayName: item.display_name,
+              lat: Number(item.lat),
+              lng: Number(item.lon)
+            }));
+          }
+        }
+      } catch {
+        // Fallback to Photon below
+      }
+
+      if (results.length === 0) {
+        const photonUrl = `https://photon.komoot.io/api/?limit=5&q=${encodeURIComponent(q)}`;
+        const photonRes = await fetch(photonUrl, {
+          signal: AbortSignal.timeout(5000)
+        });
+        if (photonRes.ok) {
+          const photonData = (await photonRes.json()) as {
+            features?: Array<{
+              geometry?: { coordinates?: [number, number] };
+              properties?: { name?: string; city?: string; state?: string; country?: string };
+            }>;
+          };
+          if (Array.isArray(photonData.features)) {
+            results = photonData.features
+              .filter((f) => Array.isArray(f.geometry?.coordinates))
+              .map((f) => {
+                const [lng, lat] = f.geometry!.coordinates!;
+                const props = f.properties || {};
+                const parts = [props.name, props.city, props.state, props.country].filter(Boolean);
+                return {
+                  displayName: parts.join(', ') || q,
+                  lat: Number(lat),
+                  lng: Number(lng)
+                };
+              });
+          }
+        }
+      }
+
+      res.json({ results });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Error al buscar la ubicación.'
+      });
+    }
+  });
+
+  app.get('/api/reverse-geocode', async (req, res) => {
+    try {
+      const lat = Number(req.query.lat);
+      const lng = Number(req.query.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+        res.status(400).json({ error: 'Coordenadas inválidas.' });
+        return;
+      }
+
+      const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`;
+      const response = await fetch(url, {
+        headers: {
+          'User-Agent': 'PatitasACasa/1.0 (https://patitasacasa.app)',
+          'Accept-Language': 'es'
+        },
+        signal: AbortSignal.timeout(5000)
+      });
+
+      if (!response.ok) {
+        res.json({ city: 'Ubicación seleccionada' });
+        return;
+      }
+
+      const data = (await response.json()) as {
+        display_name?: string;
+        address?: {
+          neighbourhood?: string;
+          suburb?: string;
+          city?: string;
+          town?: string;
+          village?: string;
+          state?: string;
+        };
+      };
+
+      const city =
+        data?.address?.suburb ||
+        data?.address?.neighbourhood ||
+        data?.address?.city ||
+        data?.address?.town ||
+        data?.address?.village ||
+        data?.address?.state ||
+        data?.display_name?.split(',').slice(0, 2).join(',') ||
+        'Ubicación seleccionada';
+
+      res.json({ city, displayName: data?.display_name });
+    } catch {
+      res.json({ city: 'Ubicación seleccionada' });
+    }
+  });
+
+  // 6. Proxy same-origin de tiles de mapa (Esri World Street Map + Carto + OSM, sin API key)
+  app.get('/api/tiles/:z/:x/:y', async (req, res) => {
+    const z = Number.parseInt(req.params.z, 10);
+    const x = Number.parseInt(req.params.x, 10);
+    const yRaw = req.params.y.replace(/\.(png|jpg|jpeg)$/i, '');
+    const y = Number.parseInt(yRaw, 10);
+
+    if (
+      !Number.isInteger(z) ||
+      !Number.isInteger(x) ||
+      !Number.isInteger(y) ||
+      z < 0 ||
+      z > 19 ||
+      x < 0 ||
+      y < 0
+    ) {
+      res.status(400).send('Invalid tile coordinates');
+      return;
+    }
+
+    const providers = [
+      `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${z}/${y}/${x}`,
+      `https://a.basemaps.cartocdn.com/rastertiles/voyager/${z}/${x}/${y}.png`,
+      `https://tile.openstreetmap.org/${z}/${x}/${y}.png`
+    ];
+
+    for (const tileUrl of providers) {
+      try {
+        const tileRes = await fetch(tileUrl, {
+          headers: {
+            'User-Agent': 'PatitasACasa/1.0 (https://patitasacasa.app)'
+          },
+          signal: AbortSignal.timeout(5000)
+        });
+        if (tileRes.ok) {
+          const contentType = tileRes.headers.get('content-type') || 'image/png';
+          const buf = Buffer.from(await tileRes.arrayBuffer());
+          res.setHeader('Content-Type', contentType);
+          res.setHeader('Cache-Control', 'public, max-age=86400');
+          res.send(buf);
+          return;
+        }
+      } catch {
+        // Try next public tile provider
+      }
+    }
+
+    res.status(502).send('Tile unavailable');
+  });
+
   const distDir = path.resolve(__dirname, 'dist');
   const isProd =
     process.env.NODE_ENV === 'production' ||

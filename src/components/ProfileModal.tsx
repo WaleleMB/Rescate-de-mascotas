@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { X, Camera, MapPin } from 'lucide-react';
+import { X, Camera, MapPin, Search, Loader2 } from 'lucide-react';
 
 interface ProfileModalProps {
   onClose: () => void;
@@ -32,6 +32,18 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ onClose }) => {
   const [schedule, setSchedule] = useState(currentUser.shelterData?.schedule || '');
   const [lat, setLat] = useState<number>(currentUser.shelterData?.lat ?? userLocation?.lat ?? 0);
   const [lng, setLng] = useState<number>(currentUser.shelterData?.lng ?? userLocation?.lng ?? 0);
+  const [geocoding, setGeocoding] = useState(false);
+  const [geoFeedback, setGeoFeedback] = useState<string | null>(null);
+  const [awaitingGps, setAwaitingGps] = useState(false);
+
+  useEffect(() => {
+    if (awaitingGps && userLocation) {
+      setLat(userLocation.lat);
+      setLng(userLocation.lng);
+      setAwaitingGps(false);
+      setGeoFeedback('Coordenadas GPS detectadas.');
+    }
+  }, [awaitingGps, userLocation]);
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -46,11 +58,39 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ onClose }) => {
   };
 
   const handleApplyGps = () => {
+    setGeoFeedback(null);
     if (userLocation) {
       setLat(userLocation.lat);
       setLng(userLocation.lng);
+      setGeoFeedback('Coordenadas GPS aplicadas.');
     } else {
+      setAwaitingGps(true);
       requestGeolocation();
+    }
+  };
+
+  const handleGeocodeAddress = async () => {
+    if (!address.trim()) {
+      setGeoFeedback('Primero ingresá la dirección física del refugio.');
+      return;
+    }
+    setGeocoding(true);
+    setGeoFeedback(null);
+    try {
+      const res = await fetch(`/api/geocode?q=${encodeURIComponent(address.trim())}`);
+      const data = await res.json();
+      const first = data?.results?.[0];
+      if (!res.ok || !first) {
+        setGeoFeedback('No encontramos esa dirección. Agregá ciudad o provincia.');
+        return;
+      }
+      setLat(first.lat);
+      setLng(first.lng);
+      setGeoFeedback('Coordenadas ubicadas desde la dirección.');
+    } catch {
+      setGeoFeedback('Error al buscar la dirección.');
+    } finally {
+      setGeocoding(false);
     }
   };
 
@@ -244,19 +284,33 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ onClose }) => {
               </div>
 
               <div className="p-3 bg-stone-50 rounded-2xl border border-stone-200 space-y-2">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold text-stone-700 flex items-center gap-1">
                     <MapPin className="w-3.5 h-3.5 text-[#C85A32]" />
                     Coordenadas del Refugio en el Mapa
                   </span>
-                  <button
-                    type="button"
-                    onClick={handleApplyGps}
-                    className="py-1 px-2.5 rounded-lg bg-[#2B3E32] text-white text-[11px] font-semibold hover:bg-[#1f2e24]"
-                  >
-                    Detectar GPS actual
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleGeocodeAddress}
+                      disabled={geocoding}
+                      className="py-1 px-2.5 rounded-lg bg-[#C85A32] text-white text-[11px] font-semibold hover:bg-[#b04d28] flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                    >
+                      {geocoding ? <Loader2 className="w-3 h-3 animate-spin" /> : <Search className="w-3 h-3" />}
+                      <span>Ubicar dirección</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleApplyGps}
+                      className="py-1 px-2.5 rounded-lg bg-[#2B3E32] text-white text-[11px] font-semibold hover:bg-[#1f2e24] cursor-pointer"
+                    >
+                      Detectar GPS
+                    </button>
+                  </div>
                 </div>
+                {geoFeedback && (
+                  <p className="text-[11px] text-[#C85A32] font-medium">{geoFeedback}</p>
+                )}
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     type="number"
