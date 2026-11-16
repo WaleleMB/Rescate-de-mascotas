@@ -17,7 +17,7 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
   onOpenReport,
   onNavigateFeed
 }) => {
-  const { pets, favorites, isOnline } = useApp();
+  const { pets, favorites, clearFavorites } = useApp();
 
   const favoritePets = pets.filter(p => favorites.includes(p.id));
 
@@ -39,12 +39,23 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({
           </p>
         </div>
 
-        {/* Offline Cache Indicator (RF-29) */}
-        <div className="flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-stone-100 text-stone-700 text-xs border border-stone-200">
-          <WifiOff className="w-4 h-4 text-stone-500" />
-          <span>
-            <strong>Caché Offline:</strong> Accesibles sin internet
-          </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {favorites.length > 0 && (
+            <button
+              type="button"
+              onClick={clearFavorites}
+              className="px-3.5 py-2 rounded-2xl border border-stone-200 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 text-stone-600 text-xs font-semibold transition-colors cursor-pointer"
+            >
+              Limpiar favoritos
+            </button>
+          )}
+          {/* Offline Cache Indicator (RF-29) */}
+          <div className="flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-stone-100 text-stone-700 text-xs border border-stone-200">
+            <WifiOff className="w-4 h-4 text-stone-500" />
+            <span>
+              <strong>Caché Offline:</strong> Accesibles sin internet
+            </span>
+          </div>
         </div>
       </div>
 

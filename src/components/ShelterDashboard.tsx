@@ -25,7 +25,11 @@ import {
 import { Pet, AdoptionQuestion } from '../types';
 import { generateRescueStory, evaluateApplicationWithAi } from '../lib/gemini';
 
-export const ShelterDashboard: React.FC = () => {
+interface ShelterDashboardProps {
+  onNavigateChat?: () => void;
+}
+
+export const ShelterDashboard: React.FC<ShelterDashboardProps> = ({ onNavigateChat }) => {
   const { 
     currentUser, 
     pets, 
@@ -35,6 +39,7 @@ export const ShelterDashboard: React.FC = () => {
     updatePetStatus, 
     applications, 
     updateApplicationStatus,
+    openChatForApplication,
     shelterQuestions,
     updateShelterQuestions,
     userLocation,
@@ -1090,22 +1095,32 @@ export const ShelterDashboard: React.FC = () => {
                         className="text-xs p-2.5 rounded-xl border border-stone-300 flex-1"
                       />
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const chId = await openChatForApplication(app);
+                            if (chId) onNavigateChat?.();
+                          }}
+                          className="py-2 px-3 rounded-xl border border-stone-300 text-stone-700 bg-white hover:bg-stone-50 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5 text-[#C85A32]" /> Chatear
+                        </button>
                         <button
                           onClick={() => updateApplicationStatus(app.id, 'en_revision', resolutionNotes[app.id])}
-                          className="py-2 px-3 rounded-xl border border-amber-300 text-amber-800 bg-amber-50 text-xs font-semibold hover:bg-amber-100"
+                          className="py-2 px-3 rounded-xl border border-amber-300 text-amber-800 bg-amber-50 text-xs font-semibold hover:bg-amber-100 cursor-pointer"
                         >
                           En Revisión
                         </button>
                         <button
                           onClick={() => updateApplicationStatus(app.id, 'aceptada', resolutionNotes[app.id])}
-                          className="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs flex items-center gap-1"
+                          className="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs flex items-center gap-1 cursor-pointer"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" /> Aceptar
                         </button>
                         <button
                           onClick={() => updateApplicationStatus(app.id, 'rechazada', resolutionNotes[app.id])}
-                          className="py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-xs flex items-center gap-1"
+                          className="py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-xs flex items-center gap-1 cursor-pointer"
                         >
                           <XCircle className="w-3.5 h-3.5" /> Rechazar
                         </button>

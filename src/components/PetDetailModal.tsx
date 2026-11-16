@@ -21,9 +21,10 @@ interface PetDetailModalProps {
   onClose: () => void;
   onOpenAdopt: (pet: Pet) => void;
   onOpenReport: (pet: Pet) => void;
+  onStartChat?: () => void;
 }
 
-export const PetDetailModal: React.FC<PetDetailModalProps> = ({ pet, onClose, onOpenAdopt, onOpenReport }) => {
+export const PetDetailModal: React.FC<PetDetailModalProps> = ({ pet, onClose, onOpenAdopt, onOpenReport, onStartChat }) => {
   const { isFavorite, toggleFavorite, calculateDistance, startChatWithShelter, currentUser, incrementPetView, setAuthModalOpen } = useApp();
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
 
@@ -241,16 +242,22 @@ export const PetDetailModal: React.FC<PetDetailModalProps> = ({ pet, onClose, on
                 </div>
               )}
 
-              {currentUser?.role === 'adoptante' && (
+              {(!currentUser || currentUser.id !== pet.shelterId) && (
                 <button
-                  onClick={() => {
+                  onClick={async () => {
+                    if (!currentUser) {
+                      onClose();
+                      setAuthModalOpen(true);
+                      return;
+                    }
+                    const chId = await startChatWithShelter(pet);
                     onClose();
-                    startChatWithShelter(pet);
+                    if (chId) onStartChat?.();
                   }}
                   className="py-3 px-4 rounded-xl border border-stone-300 hover:bg-[#faf7f2] text-stone-700 font-semibold text-xs flex items-center gap-2 transition-colors cursor-pointer"
                 >
                   <MessageSquare className="w-4 h-4 text-[#c85a32]" />
-                  <span>Mensaje</span>
+                  <span>Mensaje al Refugio</span>
                 </button>
               )}
             </div>

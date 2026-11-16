@@ -79,7 +79,9 @@ function AppContent() {
           </div>
         )}
 
-        {currentTab === 'refugio' && <ShelterDashboard />}
+        {currentTab === 'refugio' && (
+          <ShelterDashboard onNavigateChat={() => setCurrentTab('chat')} />
+        )}
 
         {currentTab === 'postulaciones' && (
           <MyApplicationsView
@@ -176,6 +178,7 @@ function AppContent() {
           setDetailPet(null);
           setReportPetModal(pet);
         }}
+        onStartChat={() => setCurrentTab('chat')}
       />
 
       <AdoptionModal

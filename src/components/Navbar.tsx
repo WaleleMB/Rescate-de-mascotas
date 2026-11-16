@@ -34,6 +34,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onSelectTab, onOpenP
     requestGeolocation,
     setAuthModalOpen,
     favorites,
+    pets,
     applications
   } = useApp();
 
@@ -41,6 +42,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onSelectTab, onOpenP
   const [notifOpen, setNotifOpen] = useState(false);
 
   const pendingAppsCount = applications.filter(a => a.status === 'en_revision').length;
+  const validFavoritesCount = pets.filter(p => favorites.includes(p.id)).length;
 
   const navItems = [
     { id: 'feed', label: 'Explorar', icon: Layers },
@@ -53,7 +55,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onSelectTab, onOpenP
     { id: 'perdidos', label: 'SOS Perdidos', icon: Radio, alert: true },
     ...(currentUser ? [{ id: 'chat', label: 'Mensajes', icon: MessageSquare }] : []),
     { id: 'historias', label: 'Historias', icon: Sparkles },
-    { id: 'favoritos', label: 'Favoritos', icon: Heart, count: favorites.length }
+    { id: 'favoritos', label: 'Favoritos', icon: Heart, count: validFavoritesCount }
   ];
 
   return (

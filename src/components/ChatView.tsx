@@ -108,8 +108,10 @@ export const ChatView: React.FC = () => {
 
         <div className="flex-1 overflow-y-auto divide-y divide-stone-100">
           {myChannels.length === 0 ? (
-            <div className="p-6 text-center text-xs text-stone-400">
-              No tienes conversaciones abiertas todavía. Inicia una desde cualquier ficha de mascota.
+            <div className="p-6 text-center text-xs text-stone-500 leading-relaxed">
+              {currentUser.role === 'refugio'
+                ? 'Todavía no tenés conversaciones abiertas. Cuando un adoptante consulte por una mascota o postule a adopción, vas a poder chatear desde acá o desde Panel Refugio → Postulaciones.'
+                : 'Todavía no tenés conversaciones abiertas. Entrá a la ficha de cualquier mascota y tocá "Mensaje al Refugio", o escribí desde "Mis Solicitudes".'}
             </div>
           ) : (
             myChannels.map(channel => {

@@ -88,6 +88,7 @@ interface AppContextType {
   // Favorites
   favorites: string[];
   toggleFavorite: (petId: string) => Promise<void>;
+  clearFavorites: () => Promise<void>;
   isFavorite: (petId: string) => boolean;
 
   // Geolocation & Distance
@@ -119,6 +120,7 @@ interface AppContextType {
   setCurrentChannelId: (id: string | null) => void;
   sendMessage: (channelId: string, text: string, imageURL?: string) => Promise<void>;
   startChatWithShelter: (pet: Pet) => Promise<string | null>;
+  openChatForApplication: (app: AdoptionApplication) => Promise<string | null>;
 
   // Success Stories
   successStories: SuccessStory[];
@@ -518,6 +520,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const clearFavorites = async () => {
+    setFavorites([]);
+    localStorage.setItem('patitas_favorites', JSON.stringify([]));
+    if (db && currentUser) {
+      try {
+        await updateDoc(doc(db, 'users', currentUser.id), { favorites: [] });
+      } catch (err) {
+        console.warn('Could not clear favorites in Firestore:', err);
+      }
+    }
+  };
+
   const isFavorite = (petId: string) => favorites.includes(petId);
 
   const addPet = async (newPetData: Omit<Pet, 'id' | 'reportsCount' | 'viewsCount' | 'createdAt' | 'updatedAt'>) => {
@@ -822,6 +836,67 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return newChannelId;
   };
 
+  const openChatForApplication = async (app: AdoptionApplication): Promise<string | null> => {
+    if (!currentUser) {
+      setAuthModalOpen(true);
+      return null;
+    }
+
+    const existing = channels.find(
+      ch => ch.petId === app.petId && ch.adopterId === app.adopterId && ch.shelterId === app.shelterId
+    );
+    if (existing) {
+      setCurrentChannelId(existing.id);
+      return existing.id;
+    }
+
+    const newChannelId = `chat-${app.petId}-${app.adopterId}`;
+    const timeLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const introText = `Hola ${app.adopterName}, nos comunicamos desde el refugio por tu postulación para adoptar a ${app.petName}.`;
+
+    const newChannel: ChatChannel = {
+      id: newChannelId,
+      petId: app.petId,
+      petName: app.petName,
+      petPhoto: app.petPhoto || '',
+      adopterId: app.adopterId,
+      adopterName: app.adopterName,
+      shelterId: app.shelterId,
+      shelterName: currentUser.shelterData?.name || currentUser.displayName,
+      lastMessage: introText,
+      lastMessageTime: timeLabel,
+      unreadCount: 0
+    };
+
+    const msgId = `msg-${Date.now()}`;
+    const introMsg: ChatMessage = {
+      id: msgId,
+      channelId: newChannelId,
+      participants: [app.adopterId, app.shelterId],
+      senderId: currentUser.id,
+      senderName: currentUser.displayName,
+      senderRole: currentUser.role,
+      text: introText,
+      timestamp: new Date().toISOString(),
+      read: true
+    };
+
+    setChannels(prev => [newChannel, ...prev]);
+    setMessages(prev => [...prev, introMsg]);
+    setCurrentChannelId(newChannelId);
+
+    if (db) {
+      try {
+        await setDoc(doc(db, 'channels', newChannelId), stripUndefined(newChannel));
+        await setDoc(doc(db, 'messages', msgId), stripUndefined(introMsg));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `channels/${newChannelId}`);
+      }
+    }
+
+    return newChannelId;
+  };
+
   const addSuccessStory = async (story: Omit<SuccessStory, 'id' | 'likes' | 'date' | 'likedBy'>) => {
     if (!currentUser) {
       setAuthModalOpen(true);
@@ -1006,6 +1081,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         reportPet,
         favorites,
         toggleFavorite,
+        clearFavorites,
         isFavorite,
         userLocation,
         geoStatus,
@@ -1027,6 +1103,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setCurrentChannelId,
         sendMessage,
         startChatWithShelter,
+        openChatForApplication,
         successStories,
         addSuccessStory,
         toggleLikeStory,
