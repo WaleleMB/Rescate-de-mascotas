@@ -422,9 +422,8 @@ ${JSON.stringify(application.answers, null, 2)}`;
     }
 
     const providers = [
-      `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${z}/${y}/${x}`,
-      `https://a.basemaps.cartocdn.com/rastertiles/voyager/${z}/${x}/${y}.png`,
-      `https://tile.openstreetmap.org/${z}/${x}/${y}.png`
+      `https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/${z}/${y}/${x}`,
+      `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${z}/${y}/${x}`
     ];
 
     for (const tileUrl of providers) {
