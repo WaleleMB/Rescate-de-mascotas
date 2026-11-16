@@ -15,6 +15,8 @@ import {
   auth,
   db,
   googleProvider,
+  OperationType,
+  handleFirestoreError,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signInWithPopup,
@@ -256,7 +258,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setPets(list);
         localStorage.setItem('patitas_pets', JSON.stringify(list));
       },
-      (err) => console.warn('Firestore pets listener notice:', err)
+      (err) => handleFirestoreError(err, OperationType.LIST, 'pets')
     );
 
     const unsubShelters = onSnapshot(
@@ -266,7 +268,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setShelters(list);
         localStorage.setItem('patitas_shelters', JSON.stringify(list));
       },
-      (err) => console.warn('Firestore shelters listener notice:', err)
+      (err) => handleFirestoreError(err, OperationType.LIST, 'users')
     );
 
     const unsubLost = onSnapshot(
@@ -278,7 +280,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setLostPets(list);
         localStorage.setItem('patitas_lost_pets', JSON.stringify(list));
       },
-      (err) => console.warn('Firestore lostPets listener notice:', err)
+      (err) => handleFirestoreError(err, OperationType.LIST, 'lostPets')
     );
 
     const unsubStories = onSnapshot(
@@ -288,7 +290,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setSuccessStories(list);
         localStorage.setItem('patitas_stories', JSON.stringify(list));
       },
-      (err) => console.warn('Firestore stories listener notice:', err)
+      (err) => handleFirestoreError(err, OperationType.LIST, 'successStories')
     );
 
     return () => {
@@ -321,7 +323,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setApplications(list);
         localStorage.setItem('patitas_apps', JSON.stringify(list));
       },
-      (err) => console.warn('Firestore applications listener notice:', err)
+      (err) => handleFirestoreError(err, OperationType.LIST, 'applications')
     );
 
     const channelsField = currentUser.role === 'refugio' ? 'shelterId' : 'adopterId';
@@ -335,11 +337,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setCurrentChannelId(list[0].id);
         }
       },
-      (err) => console.warn('Firestore channels listener notice:', err)
+      (err) => handleFirestoreError(err, OperationType.LIST, 'channels')
     );
 
     const unsubMessages = onSnapshot(
-      collection(db, 'messages'),
+      query(collection(db, 'messages'), where('participants', 'array-contains', currentUser.id)),
       (snap) => {
         const list = snap.docs
           .map(d => ({ ...(d.data() as ChatMessage), id: d.id }))
@@ -347,7 +349,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setMessages(list);
         localStorage.setItem('patitas_messages', JSON.stringify(list));
       },
-      (err) => console.warn('Firestore messages listener notice:', err)
+      (err) => handleFirestoreError(err, OperationType.LIST, 'messages')
     );
 
     return () => {
@@ -541,16 +543,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!target) return;
     const nextViews = (target.viewsCount || 0) + 1;
     setPets(prev => prev.map(p => (p.id === id ? { ...p, viewsCount: nextViews } : p)));
-    if (db) {
+    if (db && currentUser) {
       try {
         await updateDoc(doc(db, 'pets', id), { viewsCount: nextViews });
-      } catch {
-        // Ignore view increment error for unauthenticated visitors if rules restrict writes
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `pets/${id}`);
       }
     }
   };
 
   const reportPet = async (id: string, reason: string): Promise<{ success: boolean; message: string; autoHidden: boolean }> => {
+    if (!currentUser) {
+      setAuthModalOpen(true);
+      return {
+        success: false,
+        message: 'Debes iniciar sesión para reportar una publicación.',
+        autoHidden: false
+      };
+    }
+
     const target = pets.find(p => p.id === id);
     const newCount = (target?.reportsCount || 0) + 1;
     const autoHidden = newCount >= 5;
@@ -560,7 +571,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       try {
         await updateDoc(doc(db, 'pets', id), { reportsCount: newCount });
       } catch (err) {
-        console.warn('Error updating report count in Firestore:', err);
+        handleFirestoreError(err, OperationType.UPDATE, `pets/${id}`);
       }
     }
 
@@ -684,11 +695,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
+    const targetChannel = channels.find(ch => ch.id === channelId);
+    const participants = targetChannel
+      ? [targetChannel.adopterId, targetChannel.shelterId]
+      : [currentUser.id];
+
     const msgId = `msg-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
     const now = new Date().toISOString();
     const newMsg: ChatMessage = stripUndefined({
       id: msgId,
       channelId,
+      participants,
       senderId: currentUser.id,
       senderName: currentUser.displayName,
       senderRole: currentUser.role,
@@ -707,11 +724,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     )));
 
     if (db) {
-      await setDoc(doc(db, 'messages', msgId), newMsg);
-      await updateDoc(doc(db, 'channels', channelId), {
-        lastMessage: lastMessagePreview,
-        lastMessageTime: timeLabel
-      });
+      try {
+        await setDoc(doc(db, 'messages', msgId), newMsg);
+        await updateDoc(doc(db, 'channels', channelId), {
+          lastMessage: lastMessagePreview,
+          lastMessageTime: timeLabel
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `messages/${msgId}`);
+      }
     }
   };
 
@@ -749,6 +770,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const introMsg: ChatMessage = {
       id: msgId,
       channelId: newChannelId,
+      participants: [currentUser.id, pet.shelterId],
       senderId: currentUser.id,
       senderName: currentUser.displayName,
       senderRole: currentUser.role,
@@ -762,8 +784,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setCurrentChannelId(newChannelId);
 
     if (db) {
-      await setDoc(doc(db, 'channels', newChannelId), stripUndefined(newChannel));
-      await setDoc(doc(db, 'messages', msgId), stripUndefined(introMsg));
+      try {
+        await setDoc(doc(db, 'channels', newChannelId), stripUndefined(newChannel));
+        await setDoc(doc(db, 'messages', msgId), stripUndefined(introMsg));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `channels/${newChannelId}`);
+      }
     }
 
     return newChannelId;

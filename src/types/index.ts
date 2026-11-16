@@ -126,6 +126,7 @@ export interface LostPetReport {
 export interface ChatMessage {
   id: string;
   channelId: string;
+  participants?: string[];
   senderId: string;
   senderName: string;
   senderRole: UserRole;

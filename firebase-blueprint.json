@@ -1,0 +1,184 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile for adopters or verified shelters.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 150 },
+        "role": { "type": "string", "enum": ["adoptante", "refugio"] },
+        "photoURL": { "type": "string", "maxLength": 1000000 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "locationZone": { "type": "string", "maxLength": 200 },
+        "isVerified": { "type": "boolean" },
+        "favorites": { "type": "array" },
+        "shelterData": { "type": "object" }
+      },
+      "required": ["id", "email", "displayName", "role"]
+    },
+    "Pet": {
+      "title": "Pet",
+      "description": "Rescued animal published by a verified shelter for adoption.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "species": { "type": "string", "enum": ["perro", "gato", "conejo", "otro"] },
+        "breed": { "type": "string", "maxLength": 120 },
+        "ageYears": { "type": "number" },
+        "ageMonths": { "type": "number" },
+        "size": { "type": "string", "enum": ["pequeño", "mediano", "grande", "gigante"] },
+        "gender": { "type": "string", "enum": ["macho", "hembra"] },
+        "temperament": { "type": "array" },
+        "energyLevel": { "type": "string", "enum": ["Bajo", "Medio", "Alto"] },
+        "compatibility": { "type": "object" },
+        "medicalHistory": { "type": "object" },
+        "photos": { "type": "array" },
+        "status": { "type": "string", "enum": ["en_adopcion", "en_proceso", "adoptado"] },
+        "isUrgent": { "type": "boolean" },
+        "shelterId": { "type": "string", "maxLength": 128 },
+        "shelterName": { "type": "string", "maxLength": 150 },
+        "location": { "type": "object" },
+        "description": { "type": "string", "maxLength": 5000 },
+        "reportsCount": { "type": "number" },
+        "viewsCount": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name", "species", "shelterId", "status", "createdAt", "updatedAt"]
+    },
+    "AdoptionApplication": {
+      "title": "AdoptionApplication",
+      "description": "Formal adoption application submitted by an adopter to a shelter.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "petId": { "type": "string", "maxLength": 128 },
+        "petName": { "type": "string", "maxLength": 120 },
+        "petPhoto": { "type": "string", "maxLength": 1000000 },
+        "shelterId": { "type": "string", "maxLength": 128 },
+        "adopterId": { "type": "string", "maxLength": 128 },
+        "adopterName": { "type": "string", "maxLength": 150 },
+        "adopterEmail": { "type": "string", "maxLength": 200 },
+        "adopterPhone": { "type": "string", "maxLength": 40 },
+        "adopterAddress": { "type": "string", "maxLength": 250 },
+        "answers": { "type": "object" },
+        "status": { "type": "string", "enum": ["en_revision", "aceptada", "rechazada"] },
+        "resolutionNotes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "petId", "shelterId", "adopterId", "status", "createdAt", "updatedAt"]
+    },
+    "LostPetReport": {
+      "title": "LostPetReport",
+      "description": "Community lost pet alert with geolocation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "petName": { "type": "string", "maxLength": 120 },
+        "species": { "type": "string", "enum": ["perro", "gato", "otro"] },
+        "breed": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "distinctiveMarks": { "type": "string", "maxLength": 500 },
+        "lastSeenLocation": { "type": "object" },
+        "lastSeenDate": { "type": "string", "maxLength": 120 },
+        "contactPhone": { "type": "string", "maxLength": 40 },
+        "reward": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 1000000 },
+        "reporterId": { "type": "string", "maxLength": 128 },
+        "reporterName": { "type": "string", "maxLength": 150 },
+        "resolved": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "petName", "reporterId", "resolved", "createdAt"]
+    },
+    "SuccessStory": {
+      "title": "SuccessStory",
+      "description": "Before-and-after adoption story shared by an adopter.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "petName": { "type": "string", "maxLength": 120 },
+        "adopterName": { "type": "string", "maxLength": 150 },
+        "adopterId": { "type": "string", "maxLength": 128 },
+        "beforePhotoURL": { "type": "string", "maxLength": 1000000 },
+        "afterPhotoURL": { "type": "string", "maxLength": 1000000 },
+        "story": { "type": "string", "maxLength": 3000 },
+        "likes": { "type": "number" },
+        "date": { "type": "string", "maxLength": 64 },
+        "likedBy": { "type": "array" }
+      },
+      "required": ["id", "petName", "adopterId", "story", "likes", "date"]
+    },
+    "ChatChannel": {
+      "title": "ChatChannel",
+      "description": "Direct messaging channel between an adopter and a shelter.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "petId": { "type": "string", "maxLength": 128 },
+        "petName": { "type": "string", "maxLength": 120 },
+        "petPhoto": { "type": "string", "maxLength": 1000000 },
+        "adopterId": { "type": "string", "maxLength": 128 },
+        "adopterName": { "type": "string", "maxLength": 150 },
+        "shelterId": { "type": "string", "maxLength": 128 },
+        "shelterName": { "type": "string", "maxLength": 150 },
+        "lastMessage": { "type": "string", "maxLength": 500 },
+        "lastMessageTime": { "type": "string", "maxLength": 32 },
+        "unreadCount": { "type": "number" }
+      },
+      "required": ["id", "petId", "adopterId", "shelterId"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Real-time text or photo message inside a chat channel.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "channelId": { "type": "string", "maxLength": 128 },
+        "participants": { "type": "array" },
+        "senderId": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 150 },
+        "senderRole": { "type": "string", "enum": ["adoptante", "refugio"] },
+        "text": { "type": "string", "maxLength": 2000 },
+        "imageURL": { "type": "string", "maxLength": 1000000 },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "read": { "type": "boolean" }
+      },
+      "required": ["id", "channelId", "participants", "senderId", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Registered adopter and verified shelter profiles."
+    },
+    "/pets/{petId}": {
+      "schema": { "$ref": "#/entities/Pet" },
+      "description": "Public catalog of rescued pets available for adoption."
+    },
+    "/applications/{appId}": {
+      "schema": { "$ref": "#/entities/AdoptionApplication" },
+      "description": "Adoption applications scoped to adopter and shelter."
+    },
+    "/lostPets/{reportId}": {
+      "schema": { "$ref": "#/entities/LostPetReport" },
+      "description": "Community lost pet alerts."
+    },
+    "/successStories/{storyId}": {
+      "schema": { "$ref": "#/entities/SuccessStory" },
+      "description": "Community adoption success stories."
+    },
+    "/channels/{channelId}": {
+      "schema": { "$ref": "#/entities/ChatChannel" },
+      "description": "Chat channels between adopters and shelters."
+    },
+    "/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages belonging to chat channels."
+    }
+  }
+}

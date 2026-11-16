@@ -1,0 +1,236 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidUser(data, userId) {
+      return data.keys().hasAll(['id', 'email', 'displayName', 'role'])
+        && data.keys().hasOnly([
+          'id', 'email', 'displayName', 'role', 'photoURL', 'phone',
+          'locationZone', 'isVerified', 'favorites', 'shelterData'
+        ])
+        && data.id is string && data.id == userId
+        && data.email is string && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 150
+        && data.role in ['adoptante', 'refugio']
+        && (!('favorites' in data) || (data.favorites is list && data.favorites.size() <= 200));
+    }
+
+    function isValidPet(data, petId) {
+      return data.keys().hasAll(['id', 'name', 'species', 'shelterId', 'status', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == petId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.species in ['perro', 'gato', 'conejo', 'otro']
+        && data.status in ['en_adopcion', 'en_proceso', 'adoptado']
+        && data.shelterId is string && data.shelterId.size() <= 128
+        && (!('description' in data) || (data.description is string && data.description.size() <= 5000))
+        && (!('temperament' in data) || (data.temperament is list && data.temperament.size() <= 25))
+        && (!('photos' in data) || (data.photos is list && data.photos.size() <= 15))
+        && (!('reportsCount' in data) || data.reportsCount is number)
+        && (!('viewsCount' in data) || data.viewsCount is number);
+    }
+
+    function isValidApplication(data, appId) {
+      return data.keys().hasAll(['id', 'petId', 'shelterId', 'adopterId', 'status', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == appId
+        && data.petId is string && data.petId.size() <= 128
+        && data.shelterId is string && data.shelterId.size() <= 128
+        && data.adopterId is string && data.adopterId.size() <= 128
+        && data.status in ['en_revision', 'aceptada', 'rechazada']
+        && (!('resolutionNotes' in data) || (data.resolutionNotes is string && data.resolutionNotes.size() <= 1000));
+    }
+
+    function isValidLostPet(data, reportId) {
+      return data.keys().hasAll(['id', 'petName', 'reporterId', 'resolved', 'createdAt'])
+        && data.id is string && data.id == reportId
+        && data.petName is string && data.petName.size() >= 1 && data.petName.size() <= 120
+        && data.reporterId is string && data.reporterId.size() <= 128
+        && data.resolved is bool
+        && (!('description' in data) || (data.description is string && data.description.size() <= 2000));
+    }
+
+    function isValidStory(data, storyId) {
+      return data.keys().hasAll(['id', 'petName', 'adopterId', 'story', 'likes', 'date'])
+        && data.id is string && data.id == storyId
+        && data.petName is string && data.petName.size() >= 1 && data.petName.size() <= 120
+        && data.adopterId is string && data.adopterId.size() <= 128
+        && data.story is string && data.story.size() >= 1 && data.story.size() <= 3000
+        && data.likes is number
+        && (!('likedBy' in data) || (data.likedBy is list && data.likedBy.size() <= 5000));
+    }
+
+    function isValidChannel(data, channelId) {
+      return data.keys().hasAll(['id', 'petId', 'adopterId', 'shelterId'])
+        && data.id is string && data.id == channelId
+        && data.petId is string && data.petId.size() <= 128
+        && data.adopterId is string && data.adopterId.size() <= 128
+        && data.shelterId is string && data.shelterId.size() <= 128;
+    }
+
+    function isValidMessage(data, messageId) {
+      return data.keys().hasAll(['id', 'channelId', 'participants', 'senderId', 'timestamp'])
+        && data.id is string && data.id == messageId
+        && data.channelId is string && data.channelId.size() <= 128
+        && data.participants is list && data.participants.size() == 2
+        && data.senderId is string && data.senderId.size() <= 128
+        && (!('text' in data) || (data.text is string && data.text.size() <= 2000));
+    }
+
+    // Users collection: self-read/write, plus public directory listing for verified shelters
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || (resource != null && existing().role == 'refugio'));
+      allow list: if resource.data.role == 'refugio';
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUser(incoming(), userId);
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUser(incoming(), userId)
+        && incoming().role == existing().role
+        && incoming().id == existing().id;
+    }
+
+    // Pets catalog: public read, verified shelter owner create/edit/delete, signed-in view/report counters
+    match /pets/{petId} {
+      allow get: if isValidId(petId);
+      allow list: if true;
+      allow create: if isSignedIn()
+        && isValidId(petId)
+        && isValidPet(incoming(), petId)
+        && incoming().shelterId == request.auth.uid
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'refugio';
+      allow update: if isSignedIn()
+        && isValidId(petId)
+        && isValidPet(incoming(), petId)
+        && incoming().shelterId == existing().shelterId
+        && incoming().createdAt == existing().createdAt
+        && (
+          existing().shelterId == request.auth.uid
+          || incoming().diff(existing()).affectedKeys().hasOnly(['viewsCount'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['reportsCount'])
+        );
+      allow delete: if isSignedIn()
+        && isValidId(petId)
+        && existing().shelterId == request.auth.uid;
+    }
+
+    // Adoption applications: scoped to adopter and target shelter
+    match /applications/{appId} {
+      allow get: if isSignedIn()
+        && isValidId(appId)
+        && (existing().adopterId == request.auth.uid || existing().shelterId == request.auth.uid);
+      allow list: if isSignedIn()
+        && (resource.data.adopterId == request.auth.uid || resource.data.shelterId == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(appId)
+        && isValidApplication(incoming(), appId)
+        && incoming().adopterId == request.auth.uid
+        && incoming().status == 'en_revision';
+      allow update: if isSignedIn()
+        && isValidId(appId)
+        && isValidApplication(incoming(), appId)
+        && existing().shelterId == request.auth.uid
+        && incoming().adopterId == existing().adopterId
+        && incoming().shelterId == existing().shelterId
+        && incoming().petId == existing().petId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolutionNotes', 'updatedAt']);
+    }
+
+    // Lost pet SOS alerts
+    match /lostPets/{reportId} {
+      allow get: if isValidId(reportId);
+      allow list: if true;
+      allow create: if isSignedIn()
+        && isValidId(reportId)
+        && isValidLostPet(incoming(), reportId)
+        && incoming().reporterId == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(reportId)
+        && isValidLostPet(incoming(), reportId)
+        && incoming().reporterId == existing().reporterId
+        && incoming().createdAt == existing().createdAt
+        && (
+          existing().reporterId == request.auth.uid
+          || incoming().diff(existing()).affectedKeys().hasOnly(['resolved'])
+        );
+    }
+
+    // Adoption success stories
+    match /successStories/{storyId} {
+      allow get: if isValidId(storyId);
+      allow list: if true;
+      allow create: if isSignedIn()
+        && isValidId(storyId)
+        && isValidStory(incoming(), storyId)
+        && incoming().adopterId == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(storyId)
+        && isValidStory(incoming(), storyId)
+        && incoming().adopterId == existing().adopterId
+        && (
+          existing().adopterId == request.auth.uid
+          || incoming().diff(existing()).affectedKeys().hasOnly(['likedBy', 'likes'])
+        );
+    }
+
+    // Chat channels
+    match /channels/{channelId} {
+      allow get: if isSignedIn()
+        && isValidId(channelId)
+        && (existing().adopterId == request.auth.uid || existing().shelterId == request.auth.uid);
+      allow list: if isSignedIn()
+        && (resource.data.adopterId == request.auth.uid || resource.data.shelterId == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(channelId)
+        && isValidChannel(incoming(), channelId)
+        && (incoming().adopterId == request.auth.uid || incoming().shelterId == request.auth.uid);
+      allow update: if isSignedIn()
+        && isValidId(channelId)
+        && isValidChannel(incoming(), channelId)
+        && (existing().adopterId == request.auth.uid || existing().shelterId == request.auth.uid)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'lastMessageTime', 'unreadCount']);
+    }
+
+    // Chat messages scoped to participants
+    match /messages/{messageId} {
+      allow get: if isSignedIn()
+        && isValidId(messageId)
+        && request.auth.uid in existing().participants;
+      allow list: if isSignedIn()
+        && request.auth.uid in resource.data.participants;
+      allow create: if isSignedIn()
+        && isValidId(messageId)
+        && isValidMessage(incoming(), messageId)
+        && incoming().senderId == request.auth.uid
+        && request.auth.uid in incoming().participants;
+      allow update: if isSignedIn()
+        && isValidId(messageId)
+        && isValidMessage(incoming(), messageId)
+        && request.auth.uid in existing().participants
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+    }
+  }
+}
