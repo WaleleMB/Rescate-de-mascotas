@@ -15,6 +15,7 @@ import { ReportModal } from './components/ReportModal';
 import { ProfileModal } from './components/ProfileModal';
 import { AuthModal } from './components/AuthModal';
 import { AiAssistantModal } from './components/AiAssistantModal';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { Pet, LostPetReport } from './types';
 import { Heart, ShieldCheck, HelpCircle, CheckCircle2, Sparkles, Bot } from 'lucide-react';
 
@@ -31,7 +32,7 @@ function AppContent() {
   const [aiModalOpen, setAiModalOpen] = useState(false);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF7F2] font-sans selection:bg-amber-100 selection:text-amber-950">
+    <div className="min-h-screen flex flex-col bg-[#FAF7F2] font-sans selection:bg-amber-100 selection:text-amber-950 overflow-x-hidden">
       {/* Wix Shelter Top Announcement Banner */}
       <div className="bg-[#2B3E32] text-white text-[11px] font-medium py-2 px-4 text-center">
         <div className="max-w-7xl mx-auto flex items-center justify-center gap-2">
@@ -221,6 +222,7 @@ function AppContent() {
       </button>
 
       <AuthModal />
+      <OfflineIndicator />
     </div>
   );
 }

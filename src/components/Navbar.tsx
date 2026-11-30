@@ -17,6 +17,7 @@ import {
   Layers
 } from 'lucide-react';
 import { NotificationsDropdown } from './NotificationsDropdown';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface NavbarProps {
   currentTab: string;
@@ -64,19 +65,19 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onSelectTab, onOpenP
         <div className="flex items-center justify-between h-18">
           
           {/* Logo Brand */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button 
               onClick={() => onSelectTab('feed')}
-              className="flex items-center gap-3 text-left group"
+              className="flex items-center gap-2 sm:gap-3 text-left group min-w-0"
             >
-              <div className="w-10 h-10 rounded-2xl bg-[#C85A32] group-hover:bg-[#B34E27] text-white flex items-center justify-center font-serif text-xl font-bold shadow-sm shadow-[#C85A32]/25 transition-all">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-[#C85A32] group-hover:bg-[#B34E27] text-white flex items-center justify-center font-serif text-lg sm:text-xl font-bold shadow-sm shadow-[#C85A32]/25 transition-all shrink-0">
                 🐾
               </div>
-              <div>
-                <span className="font-serif font-bold text-xl text-stone-900 tracking-tight leading-none block">
+              <div className="min-w-0">
+                <span className="font-serif font-bold text-base sm:text-xl text-stone-900 tracking-tight leading-none block truncate">
                   Patitas a Casa
                 </span>
-                <span className="text-[10px] text-[#C85A32] font-semibold tracking-wider uppercase block mt-0.5">
+                <span className="text-[9px] sm:text-[10px] text-[#C85A32] font-semibold tracking-wider uppercase block mt-0.5 truncate">
                   Refugio & Adopción
                 </span>
               </div>
@@ -142,12 +143,15 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onSelectTab, onOpenP
               <span>GPS 5 km</span>
             </button>
 
-            {/* Google AI Studio Button (Gemini 3.8 Flash) */}
+            {/* In-App PWA Install Prompt Button */}
+            <PWAInstallButton compact className="hidden sm:flex" />
+
+            {/* Google AI Studio Button */}
             {onOpenAiAssistant && (
               <button
                 onClick={onOpenAiAssistant}
                 title="Abrir Patitas AI: Asistente y Matchmaker Inteligente"
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#2B3E32] hover:bg-[#203026] text-white shadow-xs transition-all active:scale-95"
+                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#2B3E32] hover:bg-[#203026] text-white shadow-xs transition-all active:scale-95 shrink-0"
               >
                 <Sparkles className="w-3.5 h-3.5 text-amber-300" />
                 <span className="hidden sm:inline">Patitas AI</span>
@@ -261,6 +265,8 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onSelectTab, onOpenP
               <span className="text-stone-500">Visitante</span>
             )}
           </div>
+
+          <PWAInstallButton className="w-full py-2.5" />
 
           {onOpenAiAssistant && (
             <button

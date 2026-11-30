@@ -617,7 +617,7 @@ export const MapView: React.FC<MapViewProps> = ({ onSelectPet, onSelectLostPet }
 
       {/* Real Interactive Street & Satellite Map Canvas (Zero API keys required) */}
       <div
-        className={`relative w-full h-[600px] rounded-3xl overflow-hidden border border-[#e2dcd0] shadow-md ${
+        className={`relative w-full h-[460px] sm:h-[600px] rounded-3xl overflow-hidden border border-[#e2dcd0] shadow-md ${
           pickLocationMode ? 'ring-2 ring-[#C85A32]' : ''
         }`}
       >
