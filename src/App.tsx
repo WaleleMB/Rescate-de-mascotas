@@ -19,10 +19,16 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { Pet, LostPetReport } from './types';
 import { Heart, ShieldCheck, HelpCircle, CheckCircle2, Sparkles, Bot } from 'lucide-react';
 
+const VALID_TABS = new Set(['feed', 'mapa', 'refugio', 'postulaciones', 'perdidos', 'chat', 'historias', 'favoritos']);
+
 function AppContent() {
   const { currentUser, pets, shelters, setAuthModalOpen } = useApp();
 
-  const [currentTab, setCurrentTab] = useState<string>('feed');
+  const [currentTab, setCurrentTab] = useState<string>(() => {
+    if (typeof window === 'undefined') return 'feed';
+    const tabParam = new URLSearchParams(window.location.search).get('tab');
+    return tabParam && VALID_TABS.has(tabParam) ? tabParam : 'feed';
+  });
 
   // Modals
   const [detailPet, setDetailPet] = useState<Pet | null>(null);
