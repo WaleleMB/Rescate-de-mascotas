@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.vercel.rescate_de_mascotas_six.twa",
+      "sha256_cert_fingerprints": [
+        "0D:5C:C1:7A:C3:E2:E1:BC:63:C0:F8:59:C2:D0:3B:3A:8D:B7:41:A5:9D:03:45:79:91:E0:36:27:AB:5B:0F:F7"
+      ]
+    }
+  }
+]
