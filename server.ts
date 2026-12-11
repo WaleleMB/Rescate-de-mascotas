@@ -458,9 +458,36 @@ ${JSON.stringify(application.answers, null, 2)}`;
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
     });
+
+    app.get('/@vite/client', async (req, res, next) => {
+      try {
+        const result = await vite.transformRequest(req.originalUrl);
+        if (!result) {
+          next();
+          return;
+        }
+        const patchedCode = result.code
+          .replace(
+            /const transport = normalizeModuleRunnerTransport\(\(\(\) => \{[\s\S]*?\}\)\(\)\);/,
+            'const transport = normalizeModuleRunnerTransport({ send() {}, async invoke() {} });'
+          )
+          .replace(
+            'transport.connect(createHMRHandler(handleMessage));',
+            '/* HMR disabled: WebSocket connection skipped */'
+          );
+        res
+          .status(200)
+          .set('Content-Type', 'application/javascript; charset=utf-8')
+          .set('Cache-Control', 'no-cache')
+          .send(patchedCode);
+      } catch (err) {
+        next(err);
+      }
+    });
+
     app.use(vite.middlewares);
   } else {
     app.use(express.static(distDir));
