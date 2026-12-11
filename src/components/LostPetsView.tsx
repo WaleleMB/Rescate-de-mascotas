@@ -59,6 +59,20 @@ export const LostPetsView: React.FC = () => {
     }
   }, [awaitingGps, userLocation]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const sharedTitle = params.get('share_title')?.trim() || '';
+    const sharedText = params.get('share_text')?.trim() || '';
+    const sharedUrl = params.get('share_url')?.trim() || '';
+    if (sharedTitle || sharedText || sharedUrl) {
+      if (sharedTitle) setPetName(sharedTitle);
+      const combinedDesc = [sharedText, sharedUrl].filter(Boolean).join('\n');
+      if (combinedDesc) setDescription(combinedDesc);
+      setModalOpen(true);
+    }
+  }, []);
+
   // Find if there are any urgent lost pets within 5km radius
   const nearbyAlerts = lostPets.filter(p => {
     if (p.resolved) return false;

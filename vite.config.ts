@@ -16,14 +16,40 @@ const pwaManifest = {
   background_color: '#FAF7F2',
   display: 'standalone',
   display_override: ['window-controls-overlay', 'tabbed', 'standalone', 'minimal-ui'],
+  tab_strip: {
+    home_tab: {
+      url: '/',
+    },
+    new_tab_button: {
+      url: '/?tab=mapa',
+    },
+  },
   orientation: 'portrait-primary',
   start_url: '/',
   scope: '/',
   prefer_related_applications: false,
+  launch_handler: {
+    client_mode: ['navigate-existing', 'auto'],
+  },
   categories: ['lifestyle', 'social', 'utilities'],
   edge_side_panel: {
     preferred_width: 480,
   },
+  share_target: {
+    action: '/?tab=perdidos',
+    method: 'GET',
+    params: {
+      title: 'share_title',
+      text: 'share_text',
+      url: 'share_url',
+    },
+  },
+  protocol_handlers: [
+    {
+      protocol: 'web+patitas',
+      url: '/?tab=feed&pet=%s',
+    },
+  ],
   icons: [
     {
       src: '/pwa-192x192.png',
@@ -97,84 +123,20 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       VitePWA({
+        strategies: 'injectManifest',
+        srcDir: 'src',
+        filename: 'sw.ts',
         registerType: 'autoUpdate',
         injectRegister: 'inline',
         manifestFilename: 'manifest.json',
         includeAssets: [],
         manifest: pwaManifest,
-        workbox: {
+        injectManifest: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          cleanupOutdatedCaches: true,
-          clientsClaim: true,
-          skipWaiting: true,
           globPatterns: [
             '**/*.{js,css,html,ico,svg,jpg,jpeg,woff,woff2}',
             'pwa-*.png',
             'apple-touch-icon.png',
-          ],
-          navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//, /^\/__\//],
-          runtimeCaching: [
-            {
-              urlPattern: /^\/api\/.*/i,
-              handler: 'NetworkOnly',
-            },
-            {
-              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'google-fonts-stylesheets',
-                expiration: {
-                  maxEntries: 10,
-                  maxAgeSeconds: 60 * 60 * 24 * 365,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-            {
-              urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'google-fonts-webfonts',
-                expiration: {
-                  maxEntries: 20,
-                  maxAgeSeconds: 60 * 60 * 24 * 365,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-            {
-              urlPattern: /^https:\/\/server\.arcgisonline\.com\/.*/i,
-              handler: 'StaleWhileRevalidate',
-              options: {
-                cacheName: 'esri-map-tiles',
-                expiration: {
-                  maxEntries: 120,
-                  maxAgeSeconds: 60 * 60 * 24 * 7,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-            {
-              urlPattern: /^https:\/\/(images\.unsplash\.com|firebasestorage\.googleapis\.com)\/.*/i,
-              handler: 'StaleWhileRevalidate',
-              options: {
-                cacheName: 'pet-photos-cache',
-                expiration: {
-                  maxEntries: 80,
-                  maxAgeSeconds: 60 * 60 * 24 * 14,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
           ],
         },
         devOptions: {
