@@ -1,7 +1,6 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Bell, CheckCheck, Compass, AlertCircle, FileText, MessageSquare, X } from 'lucide-react';
-import { AppNotification } from '../types';
+import { Bell, Compass, AlertCircle, FileText, MessageSquare, X } from 'lucide-react';
 
 interface NotificationsDropdownProps {
   isOpen: boolean;
@@ -10,8 +9,11 @@ interface NotificationsDropdownProps {
 }
 
 export const NotificationsDropdown: React.FC<NotificationsDropdownProps> = ({ isOpen, onClose, onNavigateTab }) => {
-  const { notifications, unreadNotificationCount, markNotificationAsRead, clearAllNotifications } = useApp();
+  const { notifications, markNotificationAsRead, clearAllNotifications } = useApp();
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const [notifPermission, setNotifPermission] = useState<NotificationPermission>(() =>
+    typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'denied'
+  );
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -22,6 +24,28 @@ export const NotificationsDropdown: React.FC<NotificationsDropdownProps> = ({ is
     if (isOpen) document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [isOpen, onClose]);
+
+  const handleEnableDeviceAlerts = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    try {
+      const result = await Notification.requestPermission();
+      setNotifPermission(result);
+      if (result === 'granted' && 'serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.ready;
+        if ('pushManager' in reg) {
+          await reg.pushManager.getSubscription().catch(() => null);
+        }
+        await reg.showNotification('Patitas a Casa', {
+          body: 'Alertas SOS de mascotas perdidas y adopciones activadas.',
+          icon: '/pwa-192x192.png',
+          badge: '/pwa-192x192.png',
+          tag: 'patitas-welcome',
+        });
+      }
+    } catch {
+      // Ignorar si el navegador bloquea la solicitud sin soporte
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -51,6 +75,20 @@ export const NotificationsDropdown: React.FC<NotificationsDropdownProps> = ({ is
           </button>
         </div>
       </div>
+
+      {typeof window !== 'undefined' && 'Notification' in window && notifPermission === 'default' && (
+        <div className="px-4 py-2.5 bg-amber-50/70 border-b border-amber-100 flex items-center justify-between gap-2">
+          <span className="text-[11px] text-amber-900 font-medium">
+            Recibí alertas SOS aunque la app esté cerrada.
+          </span>
+          <button
+            onClick={handleEnableDeviceAlerts}
+            className="shrink-0 px-2.5 py-1 rounded-lg bg-[#C85A32] hover:bg-[#B34E27] text-white text-[11px] font-semibold transition-colors cursor-pointer"
+          >
+            Activar
+          </button>
+        </div>
+      )}
 
       <div className="max-h-96 overflow-y-auto divide-y divide-stone-100">
         {notifications.length === 0 ? (
