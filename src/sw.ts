@@ -86,10 +86,8 @@ declare global {
   }
 }
 
-const sw = self as unknown as SWGlobalScope;
-
 // Immediate activation & client control
-sw.skipWaiting();
+(self as unknown as SWGlobalScope).skipWaiting();
 clientsClaim();
 
 // Precache static app shell and assets injected by VitePWA
@@ -167,18 +165,20 @@ registerRoute(
 );
 
 // Background Sync listener
-sw.addEventListener('sync', (event) => {
+(self as unknown as SWGlobalScope).addEventListener('sync', (event) => {
   if (event.tag === 'patitas-sync') {
     event.waitUntil(
-      sw.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
-        clients.forEach((client) => client.postMessage({ type: 'PATITAS_SYNC_COMPLETE' }));
-      })
+      (self as unknown as SWGlobalScope).clients
+        .matchAll({ type: 'window', includeUncontrolled: true })
+        .then((clients) => {
+          clients.forEach((client) => client.postMessage({ type: 'PATITAS_SYNC_COMPLETE' }));
+        })
     );
   }
 });
 
 // Periodic Background Sync listener for refreshing shell and alerts
-sw.addEventListener('periodicsync', (event) => {
+(self as unknown as SWGlobalScope).addEventListener('periodicsync', (event) => {
   if (event.tag === 'patitas-periodic-refresh') {
     event.waitUntil(
       caches.open('patitas-periodic-shell').then((cache) =>
@@ -192,7 +192,7 @@ sw.addEventListener('periodicsync', (event) => {
 });
 
 // Push Notifications listener (SOS lost-pet alerts & adoption updates)
-sw.addEventListener('push', (event) => {
+(self as unknown as SWGlobalScope).addEventListener('push', (event) => {
   let title = 'Patitas a Casa';
   let body = 'Tenés una nueva alerta de rescate o actualización de adopción.';
   let url = '/?tab=perdidos';
@@ -210,7 +210,7 @@ sw.addEventListener('push', (event) => {
   }
 
   event.waitUntil(
-    sw.registration.showNotification(title, {
+    (self as unknown as SWGlobalScope).registration.showNotification(title, {
       body,
       icon: '/pwa-192x192.png',
       badge: '/pwa-192x192.png',
@@ -221,18 +221,20 @@ sw.addEventListener('push', (event) => {
 });
 
 // Notification click handler: focus existing window or open target tab
-sw.addEventListener('notificationclick', (event) => {
+(self as unknown as SWGlobalScope).addEventListener('notificationclick', (event) => {
   event.notification.close();
   const targetUrl = event.notification.data?.url || '/';
 
   event.waitUntil(
-    sw.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      for (const client of clientList) {
-        if ('focus' in client) {
-          return client.focus();
+    (self as unknown as SWGlobalScope).clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then((clientList) => {
+        for (const client of clientList) {
+          if ('focus' in client) {
+            return client.focus();
+          }
         }
-      }
-      return sw.clients.openWindow(targetUrl);
-    })
+        return (self as unknown as SWGlobalScope).clients.openWindow(targetUrl);
+      })
   );
 });

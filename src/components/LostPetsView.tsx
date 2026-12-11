@@ -71,6 +71,31 @@ export const LostPetsView: React.FC = () => {
       if (combinedDesc) setDescription(combinedDesc);
       setModalOpen(true);
     }
+
+    const launchQueue = (window as unknown as {
+      launchQueue?: {
+        setConsumer: (
+          cb: (launchParams: { files?: Array<{ getFile: () => Promise<File> }> }) => void
+        ) => void;
+      };
+    }).launchQueue;
+
+    if (launchQueue?.setConsumer) {
+      launchQueue.setConsumer(async (launchParams) => {
+        const handle = launchParams.files?.[0];
+        if (!handle) return;
+        const file = await handle.getFile();
+        if (!file.type.startsWith('image/')) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          if (ev.target?.result) {
+            setPhotoURL(ev.target.result as string);
+            setModalOpen(true);
+          }
+        };
+        reader.readAsDataURL(file);
+      });
+    }
   }, []);
 
   // Find if there are any urgent lost pets within 5km radius

@@ -50,6 +50,14 @@ const pwaManifest = {
       url: '/?tab=feed&pet=%s',
     },
   ],
+  file_handlers: [
+    {
+      action: '/?tab=perdidos',
+      accept: {
+        'image/*': ['.png', '.jpg', '.jpeg', '.webp'],
+      },
+    },
+  ],
   icons: [
     {
       src: '/pwa-192x192.png',
